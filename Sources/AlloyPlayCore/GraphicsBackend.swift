@@ -21,6 +21,7 @@ public struct LaunchOptions: Sendable, Equatable {
     public var enableMetalHUD: Bool
     public var enableEsync: Bool
     public var enableMsync: Bool
+    public var fpsCap: Int?
     public var extraEnvironment: [String: String]
 
     public init(
@@ -28,12 +29,14 @@ public struct LaunchOptions: Sendable, Equatable {
         enableMetalHUD: Bool = false,
         enableEsync: Bool = false,
         enableMsync: Bool = true,
+        fpsCap: Int? = nil,
         extraEnvironment: [String: String] = [:]
     ) {
         self.backend = backend
         self.enableMetalHUD = enableMetalHUD
         self.enableEsync = enableEsync
         self.enableMsync = enableMsync
+        self.fpsCap = fpsCap
         self.extraEnvironment = extraEnvironment
     }
 }
@@ -119,7 +122,11 @@ public struct RuntimeEnvironmentBuilder: Sendable {
                     "winemetal=b"
                 ])
             }
-            env["DXMT_CONFIG"] = env["DXMT_CONFIG"] ?? "d3d11.preferredMaxFrameRate=120"
+            if let fpsCap = options.fpsCap, fpsCap > 0 {
+                env["DXMT_CONFIG"] = "d3d11.preferredMaxFrameRate=\(fpsCap)"
+            } else {
+                env["DXMT_CONFIG"] = env["DXMT_CONFIG"] ?? "d3d11.preferredMaxFrameRate=120"
+            }
             env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
             env["MVK_CONFIG_RESUME_LOST_DEVICE"] = "1"
         case .dxvk:

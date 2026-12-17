@@ -21,7 +21,7 @@ struct AlloyPlayDesktopApp: App {
     var body: some Scene {
         WindowGroup("AlloyPlay") {
             GamingModeRootView(model: model)
-                .frame(minWidth: 780, minHeight: 520)
+                .frame(minWidth: 860, minHeight: 540)
         }
         .commands {
             CommandMenu("Debug") {

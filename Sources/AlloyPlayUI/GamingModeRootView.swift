@@ -19,10 +19,10 @@ public final class AlloyPlayAppModel: ObservableObject {
     @Published public var settings: AlloyPlaySettings
     @Published public var statusBanner: String?
     @Published public var isSteamRunning: Bool = false
+    @Published public var isStoppingSteam: Bool = false
     @Published public var showingGlobalSettings: Bool = false
     @Published public var telemetry: SystemTelemetrySnapshot = SystemTelemetrySnapshot()
     @Published public var hasLocalD3DMetal: Bool = false
-    @Published public var autoCompatSyncedCount: Int = 0
 
     public let gamepadNavigator: GamepadNavigator
     public let debugHUDState: DebugHUDState
@@ -53,7 +53,7 @@ public final class AlloyPlayAppModel: ObservableObject {
         self.hudController = DebugTelemetryHUDController(state: debugHUDState)
 
         configureCallbacks()
-        syncHUDVisibility()
+        syncHUDState()
     }
 
     deinit {
@@ -63,11 +63,21 @@ public final class AlloyPlayAppModel: ObservableObject {
     public func updateSettings(_ mutate: (inout AlloyPlaySettings) -> Void) {
         mutate(&settings)
         try? profileStore.saveSettings(settings)
-        syncHUDVisibility()
+        syncHUDState()
     }
 
     public func setDebugMode(_ enabled: Bool) {
         updateSettings { $0.debugMode = enabled }
+    }
+
+    public func toggleDarkLightMode() {
+        updateSettings { s in
+            s.appearance = (s.appearance == .dark) ? .light : .dark
+        }
+    }
+
+    public func setLanguage(_ language: AppLanguage) {
+        updateSettings { $0.language = language }
     }
 
     public func cycleHUDCorner() {
@@ -85,7 +95,7 @@ public final class AlloyPlayAppModel: ObservableObject {
         gamepadNavigator.refreshAndBindControllers()
         steamStatus = steamManager.status(inPrefix: "default")
         isSteamRunning = steamManager.isSteamProcessRunning()
-        updateHUDPipelineLabels()
+        syncHUDState()
     }
 
     /// Automatically invoked on app launch so end users never run manual setup scripts.
@@ -128,10 +138,10 @@ public final class AlloyPlayAppModel: ObservableObject {
             steamStatus = status
             steamInstallProgress = nil
             refreshStatus()
-            statusBanner = "Steam installed cleanly. Ready to start Gaming Mode."
+            statusBanner = AlloyPlayStrings(settings.language).t(.bannerSteamInstalled)
         } catch {
             steamInstallProgress = nil
-            statusBanner = "Steam install failed: \(error.localizedDescription)"
+            statusBanner = "\(AlloyPlayStrings(settings.language).t(.bannerSteamInstallFailed)): \(error.localizedDescription)"
         }
     }
 
@@ -142,9 +152,8 @@ public final class AlloyPlayAppModel: ObservableObject {
             guard steamStatus?.isInstalled == true else { return }
         }
 
-        // Apply global Auto-Compat sync before launching Steam
         if settings.autoSyncSteamLaunchOptions && !steamManager.isSteamProcessRunning() {
-            autoCompatSyncedCount = steamManager.syncAutoCompatToSteam(inPrefix: "default")
+            _ = steamManager.syncAutoCompatToSteam(inPrefix: "default")
         }
 
         do {
@@ -153,14 +162,16 @@ public final class AlloyPlayAppModel: ObservableObject {
                 disableCEFSandbox: true,
                 disableCEFGPU: false,
                 backend: settings.defaultBackend,
-                enableMetalHUD: settings.effectiveMetalHUD
+                enableMetalHUD: settings.effectiveMetalHUD,
+                fpsCap: settings.fpsCap.optionalValue
             )
             let process = try steamManager.launchSteam(inPrefix: "default", options: options)
             isSteamRunning = true
-            updateHUDPipelineLabels()
+            syncHUDState()
 
-            let hudText = settings.effectiveMetalHUD ? " + Metal FPS HUD" : ""
-            statusBanner = "Starting Steam Gaming Mode (-gamepadui) on \(settings.defaultBackend.rawValue.uppercased())\(hudText)..."
+            let capText = settings.fpsCap == .unlimited ? "" : " · \(settings.fpsCap.rawValue) FPS"
+            let hudText = settings.effectiveMetalHUD ? " · Metal HUD" : ""
+            statusBanner = "Steam Gaming Mode (-gamepadui) · \(settings.defaultBackend.rawValue.uppercased())\(capText)\(hudText)"
 
             Task.detached { [weak self] in
                 for _ in 0..<15 {
@@ -183,15 +194,45 @@ public final class AlloyPlayAppModel: ObservableObject {
         }
     }
 
+    public func stopSteam() {
+        guard !isStoppingSteam else { return }
+        isStoppingSteam = true
+        statusBanner = AlloyPlayStrings(settings.language).t(.bannerStoppingSteam)
+        Task.detached { [runner] in
+            let killResult: Result<Void, Error>
+            do {
+                _ = try runner.killPrefix(prefixName: "default")
+                killResult = .success(())
+            } catch {
+                killResult = .failure(error)
+            }
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isStoppingSteam = false
+                let strings = AlloyPlayStrings(self.settings.language)
+                switch killResult {
+                case .success:
+                    self.isSteamRunning = false
+                    self.refreshStatus()
+                    self.statusBanner = strings.t(.bannerSteamStopped)
+                case .failure(let error):
+                    self.statusBanner = "\(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     public func runCommonRedistInstall() {
-        statusBanner = "Checking & installing DirectX / VC++ redistributables in background..."
+        statusBanner = AlloyPlayStrings(settings.language).t(.bannerRedistChecking)
         Task.detached { [steamManager] in
             let installed = steamManager.installCommonRedistIfNeeded(inPrefix: "default", force: false)
             await MainActor.run { [weak self] in
+                guard let self else { return }
+                let strings = AlloyPlayStrings(self.settings.language)
                 if installed.isEmpty {
-                    self?.statusBanner = "DirectX & VC++ redistributables are already up to date."
+                    self.statusBanner = strings.t(.bannerRedistUpToDate)
                 } else {
-                    self?.statusBanner = "Installed redistributables: \(installed.joined(separator: ", "))."
+                    self.statusBanner = "\(strings.t(.bannerRedistInstalled)): \(installed.joined(separator: ", "))."
                 }
             }
         }
@@ -199,20 +240,11 @@ public final class AlloyPlayAppModel: ObservableObject {
 
     public func forceKillActiveGames() {
         let killed = steamManager.forceKillActiveGames()
+        let strings = AlloyPlayStrings(settings.language)
         if killed.isEmpty {
-            statusBanner = "No active Windows game process found."
+            statusBanner = strings.t(.bannerNoActiveGame)
         } else {
-            statusBanner = "Force-stopped game process: \(killed.joined(separator: ", "))."
-        }
-    }
-
-    public func forceStopWine() {
-        do {
-            _ = try runner.killPrefix(prefixName: "default")
-            isSteamRunning = false
-            statusBanner = "Stopped all Wine processes in prefix 'default'."
-        } catch {
-            statusBanner = "Failed to stop Wine: \(error.localizedDescription)"
+            statusBanner = "\(strings.t(.bannerForceStopped)): \(killed.joined(separator: ", "))."
         }
     }
 
@@ -232,7 +264,11 @@ public final class AlloyPlayAppModel: ObservableObject {
             switch action {
             case .confirm, .launchSteamBigPicture:
                 if !self.showingGlobalSettings {
-                    Task { await self.startSteam() }
+                    if self.isSteamRunning {
+                        self.stopSteam()
+                    } else {
+                        Task { await self.startSteam() }
+                    }
                 }
             case .back:
                 if self.showingGlobalSettings {
@@ -248,15 +284,17 @@ public final class AlloyPlayAppModel: ObservableObject {
         }
     }
 
-    private func syncHUDVisibility() {
-        updateHUDPipelineLabels()
-        hudController.setVisible(settings.debugMode, corner: settings.hudCorner)
-    }
-
-    private func updateHUDPipelineLabels() {
+    private func syncHUDState() {
         debugHUDState.activeBackendLabel = settings.defaultBackend.rawValue.uppercased()
-        debugHUDState.activeFlagsLabel = settings.autoSyncSteamLaunchOptions ? "Auto-Compat (-dx11 UE5)" : ""
+        var flagParts: [String] = []
+        if settings.autoSyncSteamLaunchOptions { flagParts.append("Auto-Compat") }
+        if settings.fpsCap != .unlimited { flagParts.append("Cap \(settings.fpsCap.rawValue) FPS") }
+        debugHUDState.activeFlagsLabel = flagParts.joined(separator: " · ")
         debugHUDState.metalHUDEnabled = settings.effectiveMetalHUD
+        debugHUDState.appearance = settings.appearance
+        debugHUDState.language = settings.language
+        applyNSApplicationAppearance(settings.appearance)
+        hudController.setVisible(settings.debugMode, corner: settings.hudCorner)
     }
 
     private func startTelemetryLoop() {
@@ -284,6 +322,8 @@ public struct GamingModeRootView: View {
         _model = StateObject(wrappedValue: model)
     }
 
+    private var s: AlloyPlayStrings { AlloyPlayStrings(model.settings.language) }
+
     public var body: some View {
         Group {
             switch model.bootState {
@@ -296,19 +336,12 @@ public struct GamingModeRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color(red: 0.06, green: 0.09, blue: 0.14), Color(red: 0.02, green: 0.03, blue: 0.06)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-        )
-        .foregroundStyle(.white)
+        .background(LiquidGlassBackdrop())
+        .applyAppAppearance(model.settings.appearance)
         .focusable()
         .focused($isRootFocused)
         .onKeyPress(.return) {
-            if !model.showingGlobalSettings {
+            if !model.showingGlobalSettings && !model.isSteamRunning {
                 Task { await model.startSteam() }
                 return .handled
             }
@@ -334,12 +367,13 @@ public struct GamingModeRootView: View {
                     model.runCommonRedistInstall()
                 },
                 onStopWine: {
-                    model.forceStopWine()
+                    model.stopSteam()
                 },
                 onDismiss: {
                     model.showingGlobalSettings = false
                 }
             )
+            .applyAppAppearance(model.settings.appearance)
         }
         .task {
             isRootFocused = true
@@ -350,12 +384,12 @@ public struct GamingModeRootView: View {
     private func firstRunProgressView(_ progress: BootstrapProgress) -> some View {
         VStack(spacing: 20) {
             Text("ALLOYPLAY")
-                .font(.system(size: 40, weight: .bold, design: .rounded))
+                .font(.system(size: 38, weight: .bold, design: .rounded))
                 .tracking(4)
 
-            Text("Preparing Gaming Mode Runtime from CDN")
+            Text(s.t(.preparingRuntime))
                 .font(.title3)
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.secondary)
 
             ProgressView(value: progress.fractionCompleted, total: 1.0)
                 .progressViewStyle(.linear)
@@ -364,14 +398,16 @@ public struct GamingModeRootView: View {
 
             Text(progress.message)
                 .font(.callout)
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(.secondary)
 
             if let downloaded = progress.bytesDownloaded {
                 Text(formatBytes(downloaded, total: progress.totalBytes))
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.tertiary)
             }
         }
+        .padding(36)
+        .liquidGlassSurface(cornerRadius: 28)
         .padding(40)
     }
 
@@ -379,105 +415,61 @@ public struct GamingModeRootView: View {
         let steamInstalled = model.steamStatus?.isInstalled ?? false
 
         return VStack(spacing: 0) {
-            // Top bar
-            HStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "gamecontroller.fill")
-                        .font(.title3)
-                        .foregroundStyle(.cyan)
-                    Text("ALLOYPLAY")
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
-                        .tracking(2.5)
-                }
-
-                Text("Wine \(result.manifest.wineVersion)")
-                    .font(.caption.monospaced())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.white.opacity(0.08), in: Capsule())
-                    .foregroundStyle(.white.opacity(0.75))
-
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(model.gamepadNavigator.connectedControllerNames.isEmpty ? Color.gray : Color.green)
-                        .frame(width: 7, height: 7)
-                    Text(model.gamepadNavigator.connectedControllerNames.first ?? "No Gamepad")
-                        .font(.caption)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(.white.opacity(0.07), in: Capsule())
-
-                Spacer()
-
-                Button {
-                    model.setDebugMode(!model.settings.debugMode)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "gauge.with.dots.needle.67percent")
-                        Text(debugToggleLabel)
-                            .font(.caption.monospaced())
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        (model.settings.debugMode ? Color.green : Color.white)
-                            .opacity(model.settings.debugMode ? 0.22 : 0.08),
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(
-                            model.settings.debugMode ? Color.green.opacity(0.6) : Color.white.opacity(0.15),
-                            lineWidth: 1
-                        )
-                    )
-                    .foregroundStyle(model.settings.debugMode ? .green : .white.opacity(0.85))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    model.showingGlobalSettings = true
-                } label: {
-                    Label("Game Settings", systemImage: "slider.horizontal.3")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.bordered)
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 20)
+            topToolbar(result)
+                .padding(.horizontal, 24)
+                .padding(.top, 18)
 
             Spacer()
 
-            // Single focused storefront launcher card: Start Steam
+            // Single centered Liquid Glass storefront card: Steam
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     ZStack {
                         Circle()
-                            .fill(Color.cyan.opacity(0.16))
-                            .frame(width: 72, height: 72)
-                        Image(systemName: "play.tv.fill")
+                            .fill((model.isSteamRunning ? Color.green : Color.cyan).opacity(0.18))
+                            .frame(width: 74, height: 74)
+                        Image(systemName: model.isSteamRunning ? "checkmark.circle.fill" : "play.tv.fill")
                             .font(.system(size: 32, weight: .semibold))
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(model.isSteamRunning ? .green : .cyan)
                     }
 
-                    Text("Steam Gaming Mode")
-                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                    HStack(spacing: 10) {
+                        Text(s.t(.steamGamingMode))
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
 
-                    Text(steamInstalled ? "Windows Steam Client · Big Picture (-gamepadui)" : "Will auto-download Steam from Valve CDN on first launch")
+                        if model.isSteamRunning {
+                            HStack(spacing: 5) {
+                                Circle()
+                                    .fill(Color.green)
+                                    .frame(width: 7, height: 7)
+                                Text(s.t(.running))
+                                    .font(.caption.weight(.bold))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.green.opacity(0.2), in: Capsule())
+                            .foregroundStyle(.green)
+                        }
+                    }
+
+                    Text(steamInstalled ? s.t(.steamSubtitleInstalled) : s.t(.steamSubtitleNotInstalled))
                         .font(.callout)
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
 
-                // Active global settings pills
+                // Active global configuration summary pills
                 HStack(spacing: 8) {
                     statusPill(model.settings.defaultBackend.rawValue.uppercased(), color: .cyan)
-                    statusPill(model.settings.autoSyncSteamLaunchOptions ? "Auto-Compat ON" : "Auto-Compat OFF", color: model.settings.autoSyncSteamLaunchOptions ? .green : .gray)
-                    if model.settings.effectiveMetalHUD {
-                        statusPill("Metal FPS HUD ON", color: .green)
+                    if model.settings.fpsCap != .unlimited {
+                        statusPill("\(s.t(.fpsCapBadge)) \(model.settings.fpsCap.rawValue) FPS", color: .blue)
                     }
-                    if model.isSteamRunning {
-                        statusPill("Running", color: .green)
+                    statusPill(
+                        model.settings.autoSyncSteamLaunchOptions ? s.t(.autoCompatOn) : s.t(.autoCompatOff),
+                        color: model.settings.autoSyncSteamLaunchOptions ? .green : .secondary
+                    )
+                    if model.settings.effectiveMetalHUD {
+                        statusPill(s.t(.metalFPSHUDOn), color: .green)
                     }
                 }
 
@@ -488,73 +480,190 @@ public struct GamingModeRootView: View {
                             .tint(.cyan)
                         Text(installProgress.message)
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: 380)
                 }
 
-                // Single primary launcher button: Start Steam
-                Button {
-                    Task { await model.startSteam() }
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: "play.fill")
-                        Text("Start Steam")
-                            .font(.headline.weight(.bold))
+                // Primary action button: Start Steam when idle, Running + Stop Steam when active
+                if model.isSteamRunning {
+                    Button {
+                        model.stopSteam()
+                    } label: {
+                        HStack(spacing: 10) {
+                            if model.isStoppingSteam {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "stop.fill")
+                            }
+                            Text(s.t(.stopSteam))
+                                .font(.headline.weight(.bold))
+                        }
+                        .frame(minWidth: 230)
+                        .padding(.vertical, 10)
                     }
-                    .frame(minWidth: 240)
-                    .padding(.vertical, 12)
+                    .liquidGlassProminentButtonStyle(tint: .red)
+                    .controlSize(.large)
+                    .disabled(model.isStoppingSteam)
+                } else {
+                    Button {
+                        Task { await model.startSteam() }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "play.fill")
+                            Text(s.t(.startSteam))
+                                .font(.headline.weight(.bold))
+                        }
+                        .frame(minWidth: 230)
+                        .padding(.vertical, 10)
+                    }
+                    .liquidGlassProminentButtonStyle(tint: .cyan)
+                    .controlSize(.large)
+                    .disabled(model.steamInstallProgress != nil)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.cyan)
-                .controlSize(.large)
-                .disabled(model.steamInstallProgress != nil)
             }
-            .padding(.horizontal, 44)
-            .padding(.vertical, 36)
-            .frame(maxWidth: 520)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
-            )
+            .padding(.horizontal, 42)
+            .padding(.vertical, 34)
+            .frame(maxWidth: 530)
+            .liquidGlassSurface(cornerRadius: 28)
 
             if let banner = model.statusBanner {
                 Text(banner)
                     .font(.caption)
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .frame(maxWidth: 520)
-                    .padding(.top, 16)
+                    .padding(.top, 14)
             }
 
             Spacer()
 
-            // Bottom controller legend
-            HStack(spacing: 22) {
-                gamepadPrompt("A", "Start Steam")
-                gamepadPrompt("X", "Game Settings")
-                gamepadPrompt("RB", "Toggle Debug HUD")
+            // Bottom controller legend (floating Liquid Glass bar)
+            HStack(spacing: 18) {
+                gamepadPrompt("A", model.isSteamRunning ? s.t(.promptStopSteam) : s.t(.promptStartSteam))
+                gamepadPrompt("X", s.t(.promptSettings))
+                gamepadPrompt("RB", s.t(.promptDebugHUD))
                 Spacer()
-                Text("HUD: \(model.settings.hudCorner.rawValue)")
+                Text("HUD: \(s.cornerName(model.settings.hudCorner))")
                     .font(.caption2.monospaced())
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 10)
-            .background(.black.opacity(0.45))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 9)
+            .liquidGlassCapsule()
+            .padding(.horizontal, 24)
+            .padding(.bottom, 16)
+        }
+    }
+
+    @ViewBuilder
+    private func topToolbar(_ result: BootstrapResult) -> some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.title3)
+                    .foregroundStyle(.cyan)
+                Text("ALLOYPLAY")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .tracking(2.2)
+            }
+            .fixedSize()
+
+            LiquidGlassGroup(spacing: 8) {
+                Text("Wine \(result.manifest.wineVersion)")
+                    .font(.caption.monospaced())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .liquidGlassCapsule()
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(model.gamepadNavigator.connectedControllerNames.isEmpty ? Color.secondary : Color.green)
+                        .frame(width: 7, height: 7)
+                    Text(model.gamepadNavigator.connectedControllerNames.first ?? s.t(.noGamepad))
+                        .font(.caption)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(maxWidth: 165)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .liquidGlassCapsule()
+            }
+
+            Spacer(minLength: 8)
+
+            LiquidGlassGroup(spacing: 8) {
+                // Language Switcher (default EN, supports EN / 简中 / 繁中 / VN / ES)
+                Menu {
+                    ForEach(AppLanguage.allCases, id: \.self) { lang in
+                        Button {
+                            model.setLanguage(lang)
+                        } label: {
+                            HStack {
+                                Text(lang.nativeDisplayName)
+                                if model.settings.language == lang {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe")
+                        Text(model.settings.language.shortCode)
+                            .font(.caption.monospaced().weight(.semibold))
+                    }
+                }
+                .menuStyle(.button)
+                .liquidGlassSecondaryButtonStyle()
+                .fixedSize()
+
+                // Dark / Light Mode quick toggle
+                Button {
+                    model.toggleDarkLightMode()
+                } label: {
+                    Image(systemName: model.settings.appearance == .light ? "sun.max.fill" : "moon.stars.fill")
+                        .font(.caption.weight(.semibold))
+                }
+                .liquidGlassSecondaryButtonStyle()
+
+                // Debug Telemetry HUD toggle
+                Button {
+                    model.setDebugMode(!model.settings.debugMode)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "gauge.with.dots.needle.67percent")
+                        Text(debugToggleLabel)
+                            .font(.caption.monospaced())
+                    }
+                }
+                .liquidGlassSecondaryButtonStyle(tint: model.settings.debugMode ? .green : nil)
+                .foregroundStyle(model.settings.debugMode ? .green : .primary)
+
+                // Global Game Settings button
+                Button {
+                    model.showingGlobalSettings = true
+                } label: {
+                    Label(s.t(.gameSettings), systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                }
+                .liquidGlassSecondaryButtonStyle()
+            }
         }
     }
 
     private var debugToggleLabel: String {
         if model.settings.debugMode {
             if let temp = model.telemetry.socTemperatureCelsius {
-                return String(format: "Debug HUD · %.0f°C", temp)
+                return String(format: "%@ · %.0f°C", s.t(.debugHUDOn), temp)
             }
-            return "Debug HUD ON"
+            return s.t(.debugHUDOn)
         }
-        return "Debug HUD OFF"
+        return s.t(.debugHUDOff)
     }
 
     private func statusPill(_ text: String, color: Color) -> some View {
@@ -572,28 +681,29 @@ public struct GamingModeRootView: View {
                 .font(.system(size: 10, weight: .bold, design: .rounded))
                 .frame(minWidth: 20, minHeight: 20)
                 .padding(.horizontal, 4)
-                .background(.white.opacity(0.18), in: Capsule())
+                .background(.primary.opacity(0.14), in: Capsule())
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.white.opacity(0.8))
+                .foregroundStyle(.secondary)
         }
     }
 
     private func errorView(_ message: String) -> some View {
         VStack(spacing: 16) {
-            Text("Runtime Setup Interrupted")
+            Text(s.t(.setupInterrupted))
                 .font(.title2.bold())
             Text(message)
                 .font(.callout)
-                .foregroundStyle(.red.opacity(0.9))
+                .foregroundStyle(.red)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 480)
-            Button("Retry CDN Fetch") {
+            Button(s.t(.retryCDNFetch)) {
                 Task { await model.ensureRuntimeReady(force: false) }
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
+            .liquidGlassProminentButtonStyle(tint: .cyan)
         }
+        .padding(36)
+        .liquidGlassSurface(cornerRadius: 24)
         .padding(40)
     }
 
@@ -615,6 +725,9 @@ private final class GlobalSettingsDraft: ObservableObject {
     @Published var debugMode: Bool
     @Published var enableMetalHUD: Bool
     @Published var hudCorner: HUDCorner
+    @Published var appearance: AppAppearance
+    @Published var language: AppLanguage
+    @Published var fpsCap: FPSCap
 
     init(settings: AlloyPlaySettings) {
         self.defaultBackend = settings.defaultBackend
@@ -622,6 +735,9 @@ private final class GlobalSettingsDraft: ObservableObject {
         self.debugMode = settings.debugMode
         self.enableMetalHUD = settings.enableMetalHUD
         self.hudCorner = settings.hudCorner
+        self.appearance = settings.appearance
+        self.language = settings.language
+        self.fpsCap = settings.fpsCap
     }
 
     func toSettings() -> AlloyPlaySettings {
@@ -630,7 +746,10 @@ private final class GlobalSettingsDraft: ObservableObject {
             hudCorner: hudCorner,
             defaultBackend: defaultBackend,
             autoSyncSteamLaunchOptions: autoSyncSteamLaunchOptions,
-            enableMetalHUD: enableMetalHUD
+            enableMetalHUD: enableMetalHUD,
+            appearance: appearance,
+            language: language,
+            fpsCap: fpsCap
         )
     }
 }
@@ -644,6 +763,8 @@ private struct GlobalGameSettingsSheet: View {
     let onDismiss: () -> Void
 
     @StateObject private var draft: GlobalSettingsDraft
+
+    private var s: AlloyPlayStrings { AlloyPlayStrings(draft.language) }
 
     init(
         settings: AlloyPlaySettings,
@@ -664,114 +785,159 @@ private struct GlobalGameSettingsSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            // Header
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Game Settings")
-                        .font(.title3.bold())
-                    Text("Applies globally to Steam & all Windows games")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.t(.gameSettings))
+                            .font(.title3.bold())
+                        Text(s.t(.gameSettingsSubtitle))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(s.t(.close)) { onDismiss() }
+                        .liquidGlassSecondaryButtonStyle()
+                }
+
+                Divider()
+
+                // Graphics Backend
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.t(.graphicsBackend))
+                        .font(.subheadline.weight(.semibold))
+
+                    Picker("", selection: $draft.defaultBackend) {
+                        Text("DXMT").tag(GraphicsBackend.dxmt)
+                        Text("DXVK").tag(GraphicsBackend.dxvk)
+                        Text("D3DMetal").tag(GraphicsBackend.d3dmetal)
+                        Text("WineD3D").tag(GraphicsBackend.wined3d)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
+
+                    Text(backendDescription(draft.defaultBackend))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Button("Close") { onDismiss() }
-                    .buttonStyle(.bordered)
-            }
 
-            Divider()
+                // Global FPS Cap (thermal control)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.t(.fpsCapTitle))
+                        .font(.subheadline.weight(.semibold))
 
-            // Graphics Backend (short labels so segmented control never overflows)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Graphics Backend")
-                    .font(.subheadline.weight(.semibold))
-
-                Picker("Graphics Backend", selection: $draft.defaultBackend) {
-                    Text("DXMT").tag(GraphicsBackend.dxmt)
-                    Text("DXVK").tag(GraphicsBackend.dxvk)
-                    Text("D3DMetal").tag(GraphicsBackend.d3dmetal)
-                    Text("WineD3D").tag(GraphicsBackend.wined3d)
+                    Picker("", selection: $draft.fpsCap) {
+                        Text(s.t(.fpsUnlimited)).tag(FPSCap.unlimited)
+                        Text("30 FPS").tag(FPSCap.fps30)
+                        Text("60 FPS").tag(FPSCap.fps60)
+                        Text("120 FPS").tag(FPSCap.fps120)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(maxWidth: .infinity)
 
-                Text(backendDescription(draft.defaultBackend))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+                // Appearance + Language row
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(s.t(.appearanceTitle))
+                            .font(.subheadline.weight(.semibold))
+                        Picker("", selection: $draft.appearance) {
+                            Text(s.t(.themeDark)).tag(AppAppearance.dark)
+                            Text(s.t(.themeLight)).tag(AppAppearance.light)
+                            Text(s.t(.themeSystem)).tag(AppAppearance.system)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                    }
 
-            // Global switches card
-            VStack(alignment: .leading, spacing: 12) {
-                settingToggleRow(
-                    title: "Auto-Compat Detection",
-                    subtitle: "Auto-apply flags like -dx11 for Unreal Engine 5 games",
-                    isOn: $draft.autoSyncSteamLaunchOptions
-                )
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(s.t(.languageTitle))
+                            .font(.subheadline.weight(.semibold))
+                        Picker("", selection: $draft.language) {
+                            ForEach(AppLanguage.allCases, id: \.self) { lang in
+                                Text(lang.nativeDisplayName).tag(lang)
+                            }
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(width: 170)
+                }
+
+                // Global switches card
+                VStack(alignment: .leading, spacing: 12) {
+                    settingToggleRow(
+                        title: s.t(.autoCompatTitle),
+                        subtitle: s.t(.autoCompatDesc),
+                        isOn: $draft.autoSyncSteamLaunchOptions
+                    )
+
+                    Divider()
+
+                    settingToggleRow(
+                        title: s.t(.debugHUDTitle),
+                        subtitle: s.t(.debugHUDDesc),
+                        isOn: $draft.debugMode
+                    )
+
+                    Divider()
+
+                    settingToggleRow(
+                        title: s.t(.alwaysMetalHUDTitle),
+                        subtitle: s.t(.alwaysMetalHUDDesc),
+                        isOn: $draft.enableMetalHUD
+                    )
+                }
+                .padding(14)
+                .liquidGlassSurface(cornerRadius: 16)
+
+                // HUD Corner selector
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.t(.hudCornerTitle))
+                        .font(.subheadline.weight(.semibold))
+
+                    Picker("", selection: $draft.hudCorner) {
+                        ForEach(HUDCorner.allCases, id: \.self) { corner in
+                            Text(s.cornerName(corner)).tag(corner)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
+                }
 
                 Divider()
 
-                settingToggleRow(
-                    title: "Debug Telemetry HUD",
-                    subtitle: "Floating corner popup (Temp, CPU, RAM) + Metal FPS HUD",
-                    isOn: $draft.debugMode
-                )
-
-                Divider()
-
-                settingToggleRow(
-                    title: "Always Show Apple Metal FPS HUD",
-                    subtitle: "Draws real-time FPS & frame time on game window",
-                    isOn: $draft.enableMetalHUD
-                )
-            }
-            .padding(14)
-            .background(.gray.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-
-            // HUD Corner selector
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Debug HUD Corner")
-                    .font(.subheadline.weight(.semibold))
-
-                Picker("HUD Corner", selection: $draft.hudCorner) {
-                    ForEach(HUDCorner.allCases, id: \.self) { corner in
-                        Text(corner.rawValue).tag(corner)
+                // Footer actions
+                HStack(spacing: 10) {
+                    Button(s.t(.installRedist)) {
+                        onInstallRedist()
                     }
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .frame(maxWidth: .infinity)
-            }
+                    .liquidGlassSecondaryButtonStyle()
 
-            Divider()
-
-            // Footer actions
-            HStack(spacing: 10) {
-                Button("Install _CommonRedist") {
-                    onInstallRedist()
-                }
-                .buttonStyle(.bordered)
-
-                if isSteamRunning {
-                    Button("Stop Wine") {
-                        onStopWine()
+                    if isSteamRunning {
+                        Button(s.t(.stopWine)) {
+                            onStopWine()
+                        }
+                        .liquidGlassSecondaryButtonStyle(tint: .red)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.red)
-                }
 
-                Spacer()
+                    Spacer()
 
-                Button("Save Settings") {
-                    onSave(draft.toSettings())
+                    Button(s.t(.saveSettings)) {
+                        onSave(draft.toSettings())
+                    }
+                    .liquidGlassProminentButtonStyle(tint: .cyan)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.cyan)
             }
+            .padding(24)
         }
-        .padding(24)
-        .frame(width: 520)
+        .frame(width: 550, height: 610)
+        .applyAppAppearance(draft.appearance)
     }
 
     private func settingToggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
@@ -793,16 +959,10 @@ private struct GlobalGameSettingsSheet: View {
 
     private func backendDescription(_ backend: GraphicsBackend) -> String {
         switch backend {
-        case .dxmt:
-            return "Recommended — translates DirectX 10/11 directly to Apple Metal (best performance on Apple Silicon)."
-        case .dxvk:
-            return "DirectX 9/10/11 via Vulkan + MoltenVK. Useful fallback for older titles."
-        case .d3dmetal:
-            return hasLocalD3DMetal
-                ? "Local Apple Game Porting Toolkit detected — supports DirectX 11 & DirectX 12."
-                : "Apple D3DMetal (GPTK) not detected on this Mac. Install GPTK locally to enable DX12."
-        case .wined3d:
-            return "Built-in Wine fallback renderer (lowest performance, compatibility testing only)."
+        case .dxmt: return s.t(.backendDXMTDesc)
+        case .dxvk: return s.t(.backendDXVKDesc)
+        case .d3dmetal: return hasLocalD3DMetal ? s.t(.backendD3DMetalFoundDesc) : s.t(.backendD3DMetalMissingDesc)
+        case .wined3d: return s.t(.backendWineD3DDesc)
         }
     }
 }

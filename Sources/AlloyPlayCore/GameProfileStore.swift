@@ -7,25 +7,79 @@ public enum HUDCorner: String, Codable, CaseIterable, Sendable, Equatable {
     case bottomLeft = "Bottom Left"
 }
 
+public enum AppAppearance: String, Codable, CaseIterable, Sendable, Equatable {
+    case dark
+    case light
+    case system
+}
+
+public enum AppLanguage: String, Codable, CaseIterable, Sendable, Equatable {
+    case en = "en"
+    case zhHans = "zh-Hans"
+    case zhHant = "zh-Hant"
+    case vi = "vi"
+    case es = "es"
+
+    public var nativeDisplayName: String {
+        switch self {
+        case .en: return "English"
+        case .zhHans: return "简体中文"
+        case .zhHant: return "繁體中文"
+        case .vi: return "Tiếng Việt"
+        case .es: return "Español"
+        }
+    }
+
+    public var shortCode: String {
+        switch self {
+        case .en: return "EN"
+        case .zhHans: return "简中"
+        case .zhHant: return "繁中"
+        case .vi: return "VN"
+        case .es: return "ES"
+        }
+    }
+}
+
+public enum FPSCap: Int, Codable, CaseIterable, Sendable, Equatable {
+    case unlimited = 0
+    case fps30 = 30
+    case fps60 = 60
+    case fps120 = 120
+
+    public var optionalValue: Int? {
+        rawValue > 0 ? rawValue : nil
+    }
+}
+
 public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     public var debugMode: Bool
     public var hudCorner: HUDCorner
     public var defaultBackend: GraphicsBackend
     public var autoSyncSteamLaunchOptions: Bool
     public var enableMetalHUD: Bool
+    public var appearance: AppAppearance
+    public var language: AppLanguage
+    public var fpsCap: FPSCap
 
     public init(
         debugMode: Bool = false,
         hudCorner: HUDCorner = .topRight,
         defaultBackend: GraphicsBackend = .dxmt,
         autoSyncSteamLaunchOptions: Bool = true,
-        enableMetalHUD: Bool = false
+        enableMetalHUD: Bool = false,
+        appearance: AppAppearance = .dark,
+        language: AppLanguage = .en,
+        fpsCap: FPSCap = .fps60
     ) {
         self.debugMode = debugMode
         self.hudCorner = hudCorner
         self.defaultBackend = defaultBackend
         self.autoSyncSteamLaunchOptions = autoSyncSteamLaunchOptions
         self.enableMetalHUD = enableMetalHUD
+        self.appearance = appearance
+        self.language = language
+        self.fpsCap = fpsCap
     }
 
     public var effectiveMetalHUD: Bool {
@@ -33,7 +87,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD
+        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD, appearance, language, fpsCap
     }
 
     public init(from decoder: Decoder) throws {
@@ -43,6 +97,9 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         self.defaultBackend = try c.decodeIfPresent(GraphicsBackend.self, forKey: .defaultBackend) ?? .dxmt
         self.autoSyncSteamLaunchOptions = try c.decodeIfPresent(Bool.self, forKey: .autoSyncSteamLaunchOptions) ?? true
         self.enableMetalHUD = try c.decodeIfPresent(Bool.self, forKey: .enableMetalHUD) ?? false
+        self.appearance = try c.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .dark
+        self.language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .en
+        self.fpsCap = try c.decodeIfPresent(FPSCap.self, forKey: .fpsCap) ?? .fps60
     }
 
     public static func environmentRequestsDebugMode(

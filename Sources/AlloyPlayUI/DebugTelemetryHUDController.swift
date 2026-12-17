@@ -11,7 +11,8 @@ public final class DebugHUDState: ObservableObject {
     @Published public var metalHUDEnabled: Bool = true
     @Published public var displayRefreshHz: Int = 60
     @Published public var corner: HUDCorner = .topRight
-    @Published public var lastLaunchedGameName: String?
+    @Published public var appearance: AppAppearance = .dark
+    @Published public var language: AppLanguage = .en
 
     public var onCycleCorner: (() -> Void)?
     public var onClose: (() -> Void)?
@@ -69,7 +70,7 @@ public final class DebugTelemetryHUDController {
             return
         }
 
-        let panelSize = NSSize(width: 316, height: 212)
+        let panelSize = NSSize(width: 324, height: 234)
         let newPanel = NSPanel(
             contentRect: NSRect(origin: .zero, size: panelSize),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -88,7 +89,11 @@ public final class DebugTelemetryHUDController {
         newPanel.becomesKeyOnlyIfNeeded = true
 
         let hosting = NSHostingView(rootView: DebugTelemetryHUDView(state: state))
-        hosting.frame = NSRect(origin: .zero, size: panelSize)
+        hosting.sizingOptions = [.intrinsicContentSize]
+        let fitting = hosting.fittingSize
+        let resolvedSize = NSSize(width: 324, height: max(214, fitting.height))
+        newPanel.setContentSize(resolvedSize)
+        hosting.frame = NSRect(origin: .zero, size: resolvedSize)
         newPanel.contentView = hosting
 
         applyFrame(to: newPanel, corner: corner)
@@ -137,170 +142,155 @@ public final class DebugTelemetryHUDController {
 struct DebugTelemetryHUDView: View {
     @ObservedObject var state: DebugHUDState
 
+    private var s: AlloyPlayStrings { AlloyPlayStrings(state.language) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // Header row
             HStack(spacing: 8) {
                 Circle()
                     .fill(tempColor)
                     .frame(width: 8, height: 8)
 
-                Text("ALLOYPLAY DEBUG")
+                Text(s.t(.hudHeader))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.cyan)
 
                 Spacer()
 
-                Text(state.metalHUDEnabled ? "MTL FPS HUD: ON" : "MTL FPS HUD: OFF")
+                Text(state.metalHUDEnabled ? "MTL FPS: ON" : "MTL FPS: OFF")
                     .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
-                        (state.metalHUDEnabled ? Color.green : Color.gray).opacity(0.22),
+                        (state.metalHUDEnabled ? Color.green : Color.secondary).opacity(0.22),
                         in: Capsule()
                     )
-                    .foregroundStyle(state.metalHUDEnabled ? .green : .white.opacity(0.65))
+                    .foregroundStyle(state.metalHUDEnabled ? .green : .secondary)
 
                 Button {
                     state.onCycleCorner?()
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Move HUD corner")
 
                 Button {
                     state.onClose?()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Hide Debug HUD")
             }
 
-            Divider().overlay(.white.opacity(0.14))
+            Divider().opacity(0.35)
 
-            // Primary telemetry metrics grid
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 metricTile(
-                    label: "SoC TEMP",
+                    label: s.t(.hudSocTemp),
                     value: formattedTemp,
                     sublabel: tempSublabel,
                     accent: tempColor
                 )
 
                 metricTile(
-                    label: "CPU LOAD",
+                    label: s.t(.hudCpuLoad),
                     value: String(format: "%.0f%%", state.snapshot.cpuUsagePercent),
-                    sublabel: "Display \(state.displayRefreshHz) Hz",
+                    sublabel: "\(state.displayRefreshHz) Hz",
                     accent: cpuColor
                 )
 
                 metricTile(
-                    label: "MEMORY",
+                    label: s.t(.hudMemory),
                     value: String(format: "%.1fG", state.snapshot.memoryUsedGB),
-                    sublabel: String(format: "of %.0f GB", state.snapshot.memoryTotalGB),
+                    sublabel: String(format: "/ %.0f GB", state.snapshot.memoryTotalGB),
                     accent: .cyan
                 )
             }
 
-            // Active game / pipeline strip
             VStack(alignment: .leading, spacing: 5) {
                 if let primaryGame = state.snapshot.activeWineGames.first {
                     HStack(spacing: 6) {
-                        Text("GAME")
+                        Text(s.t(.hudGame))
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.secondary)
                         Text(primaryGame.name)
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundStyle(.white)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer()
-                        Button("Kill") {
+                        Button(s.t(.hudKill)) {
                             state.onForceKillGame?()
                         }
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.28), in: Capsule())
+                        .background(Color.red.opacity(0.24), in: Capsule())
                         .foregroundStyle(.red)
                         .buttonStyle(.plain)
                     }
 
-                    HStack(spacing: 10) {
-                        Text(String(format: "Proc CPU %.0f%%", primaryGame.cpuPercent))
+                    HStack(spacing: 8) {
+                        Text(String(format: "CPU %.0f%%", primaryGame.cpuPercent))
                         Text("•")
-                        Text(String(format: "RAM %.0f MB", primaryGame.memoryMB))
+                        Text(String(format: "%.0f MB", primaryGame.memoryMB))
                         Text("•")
                         Text(state.activeBackendLabel)
                             .foregroundStyle(.cyan)
                     }
                     .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(.secondary)
                 } else {
                     HStack(spacing: 6) {
-                        Text("PIPELINE")
+                        Text(s.t(.hudPipeline))
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.55))
-                        Text("\(state.activeBackendLabel) • Steam \(state.snapshot.isSteamRunning ? "Running" : "Idle")")
+                            .foregroundStyle(.secondary)
+                        Text("\(state.activeBackendLabel) • Steam \(state.snapshot.isSteamRunning ? s.t(.hudRunning) : s.t(.hudIdle))")
                             .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.85))
                         Spacer()
                     }
-                    Text(
-                        state.metalHUDEnabled
-                            ? "Live FPS & frametime show on-game via Apple Metal HUD"
-                            : "Enable Metal HUD to draw real-time FPS on game window"
-                    )
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.white.opacity(0.58))
-                    .lineLimit(2)
+                    Text(state.metalHUDEnabled ? s.t(.hudMetalHintOn) : s.t(.hudMetalHintOff))
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
 
                 if !state.activeFlagsLabel.isEmpty {
-                    Text("Flags: \(state.activeFlagsLabel)")
+                    Text(state.activeFlagsLabel)
                         .font(.system(size: 9.5, design: .monospaced))
-                        .foregroundStyle(.yellow.opacity(0.85))
+                        .foregroundStyle(.orange)
                         .lineLimit(1)
                 }
             }
             .padding(8)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
         }
         .padding(12)
-        .frame(width: 316)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(red: 0.05, green: 0.07, blue: 0.11).opacity(0.92))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
-        )
-        .foregroundStyle(.white)
+        .frame(width: 324)
+        .liquidGlassSurface(cornerRadius: 16)
+        .applyAppAppearance(state.appearance)
     }
 
     private func metricTile(label: String, value: String, sublabel: String, accent: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             Text(value)
-                .font(.system(size: 16, weight: .bold, design: .monospaced))
+                .font(.system(size: 15.5, weight: .bold, design: .monospaced))
                 .foregroundStyle(accent)
             Text(sublabel)
                 .font(.system(size: 9, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.58))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(7)
-        .background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var formattedTemp: String {
@@ -332,7 +322,6 @@ struct DebugTelemetryHUDView: View {
     }
 
     private var cpuColor: Color {
-        if state.snapshot.cpuUsagePercent >= 85 { return .orange }
-        return .white
+        state.snapshot.cpuUsagePercent >= 85 ? .orange : .primary
     }
 }

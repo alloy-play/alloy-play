@@ -43,6 +43,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
     public var disableCEFGPU: Bool
     public var backend: GraphicsBackend
     public var enableMetalHUD: Bool
+    public var fpsCap: Int?
     public var extraSteamArgs: [String]
 
     public init(
@@ -51,6 +52,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
         disableCEFGPU: Bool = false,
         backend: GraphicsBackend = .dxmt,
         enableMetalHUD: Bool = false,
+        fpsCap: Int? = nil,
         extraSteamArgs: [String] = []
     ) {
         self.gamepadUI = gamepadUI
@@ -58,6 +60,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
         self.disableCEFGPU = disableCEFGPU
         self.backend = backend
         self.enableMetalHUD = enableMetalHUD
+        self.fpsCap = fpsCap
         self.extraSteamArgs = extraSteamArgs
     }
 
@@ -440,6 +443,7 @@ public struct SteamManager: Sendable {
             backend: options.backend,
             enableMetalHUD: options.enableMetalHUD,
             enableMsync: true,
+            fpsCap: options.fpsCap,
             extraEnvironment: extraEnv
         )
 

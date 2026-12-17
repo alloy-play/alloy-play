@@ -191,6 +191,20 @@ struct StandaloneTestRunner {
         expect(parsedProcs.steamRunning == true, "Telemetry parser detects running steam.exe")
         expect(parsedProcs.games.first?.name == "PenguinHotel-Win64-Shipping.exe", "Telemetry parser isolates active Windows game process")
 
+        // 12. FPS Cap & Appearance/Language defaults
+        let cappedEnv = RuntimeEnvironmentBuilder().buildEnvironment(
+            manifest: manifest,
+            prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
+            options: LaunchOptions(backend: .dxmt, enableMetalHUD: false, enableMsync: true, fpsCap: 60),
+            baseEnvironment: [:]
+        )
+        expect(cappedEnv["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=60", "FPS cap sets DXMT_CONFIG preferredMaxFrameRate=60")
+        let defaultSettings = AlloyPlaySettings()
+        expect(defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .fps60, "Default settings use English, Dark mode, and 60 FPS cap")
+        expect(AppLanguage.allCases.map(\.rawValue) == ["en", "zh-Hans", "zh-Hant", "vi", "es"], "Supports EN, 简中, 繁中, VN, ES languages")
+        let legacyDecoded = try? JSONDecoder().decode(AlloyPlaySettings.self, from: Data("{}".utf8))
+        expect(legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .fps60, "Legacy settings JSON falls back to EN, Dark mode, and 60 FPS cap")
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)
