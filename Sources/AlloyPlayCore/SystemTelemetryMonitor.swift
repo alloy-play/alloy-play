@@ -268,7 +268,7 @@ public final class SystemTelemetrySampler: @unchecked Sendable {
 
     public static func parseWineProcessList(_ psOutput: String) -> (games: [ActiveWineProcess], steamRunning: Bool) {
         let ignoredExeNames: Set<String> = [
-            "steam.exe", "steamwebhelper.exe", "steamservice.exe", "steamerrorreporter.exe",
+            "steam.exe", "steamwebhelper.exe", "steamservice.exe", "steamerrorreporter.exe", "steamerrorreporter64.exe",
             "winedevice.exe", "services.exe", "plugplay.exe", "svchost.exe", "rpcss.exe",
             "explorer.exe", "tabtip.exe", "conhost.exe", "start.exe", "winemenubuilder.exe",
             "winedbg.exe", "crashreportclient.exe", "unitycrashhandler64.exe", "unitycrashhandler32.exe",

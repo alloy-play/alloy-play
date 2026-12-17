@@ -205,6 +205,32 @@ struct StandaloneTestRunner {
         let legacyDecoded = try? JSONDecoder().decode(AlloyPlaySettings.self, from: Data("{}".utf8))
         expect(legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .fps60, "Legacy settings JSON falls back to EN, Dark mode, and 60 FPS cap")
 
+        // 13. Extended Auto-Compat engine detection (Godot, GameMaker, Source 2, NW.js) & DXMT MoltenVK ICD passthrough
+        let dxmtWithMvk = RuntimeEnvironmentBuilder().buildEnvironment(
+            manifest: manifest,
+            prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
+            options: LaunchOptions(backend: .dxmt),
+            baseEnvironment: [:],
+            moltenVKICDPath: "/tmp/runtime/moltenvk/MoltenVK_icd.json"
+        )
+        expect(dxmtWithMvk["VK_ICD_FILENAMES"] == "/tmp/runtime/moltenvk/MoltenVK_icd.json", "DXMT passes MoltenVK VK_ICD_FILENAMES for Vulkan titles")
+
+        let godotDir = fakeSteamApps.appendingPathComponent("common/TestGodot", isDirectory: true)
+        try? FileManager.default.createDirectory(at: godotDir, withIntermediateDirectories: true)
+        try? Data().write(to: godotDir.appendingPathComponent("game.pck"))
+        let godotReport = GameCompatibilityDetector().inspect(manifest: SteamAppManifest(appID: 888001, name: "Test Godot", installDir: "TestGodot"), steamAppsURL: fakeSteamApps, hasLocalD3DMetal: false)
+        expect(godotReport.engine == .godot, "Auto-Compat detects Godot (.pck) engine")
+
+        let gmDir = fakeSteamApps.appendingPathComponent("common/TestGM", isDirectory: true)
+        try? FileManager.default.createDirectory(at: gmDir, withIntermediateDirectories: true)
+        try? Data().write(to: gmDir.appendingPathComponent("data.win"))
+        let gmReport = GameCompatibilityDetector().inspect(manifest: SteamAppManifest(appID: 888002, name: "Test GM", installDir: "TestGM"), steamAppsURL: fakeSteamApps, hasLocalD3DMetal: false)
+        expect(gmReport.engine == .gameMaker, "Auto-Compat detects GameMaker (data.win) engine")
+
+        let reporterPS = "99100 75.0 70000 C:\\Program Files (x86)\\Steam\\bin\\steamerrorreporter64.exe\n"
+        let reporterParsed = SystemTelemetrySampler.parseWineProcessList(reporterPS)
+        expect(reporterParsed.games.isEmpty, "Telemetry parser ignores steamerrorreporter64.exe")
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)

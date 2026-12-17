@@ -4,7 +4,11 @@ public enum GameEngine: String, Codable, Sendable, Equatable {
     case unreal5 = "Unreal Engine 5"
     case unreal4 = "Unreal Engine"
     case unity = "Unity"
+    case godot = "Godot"
+    case gameMaker = "GameMaker"
+    case source2 = "Source 2"
     case source = "Source"
+    case nwjs = "NW.js / Construct"
     case custom = "Native / Custom"
 }
 
@@ -326,6 +330,26 @@ public struct GameCompatibilityDetector: Sendable {
             return (isUE5 ? .unreal5 : .unreal4, hasD3D12)
         }
 
+        // Godot engine check (.pck pack file)
+        if topNames.contains(where: { $0.hasSuffix(".pck") }) {
+            return (.godot, false)
+        }
+
+        // GameMaker engine check
+        if topNames.contains("data.win") || (topNames.contains("options.ini") && topNames.contains("steam_api64.dll")) {
+            return (.gameMaker, false)
+        }
+
+        // Source 2 engine check
+        if fm.fileExists(atPath: gameDir.appendingPathComponent("game/bin/win64/engine2.dll").path) {
+            return (.source2, false)
+        }
+
+        // NW.js / Construct (ANGLE) check
+        if topNames.contains("nw.dll") || topNames.contains("nw_100_percent.pak") {
+            return (.nwjs, false)
+        }
+
         // Source engine check
         if topNames.contains("hl2.exe") || fm.fileExists(atPath: gameDir.appendingPathComponent("bin/tier0.dll").path) {
             return (.source, false)
@@ -336,7 +360,11 @@ public struct GameCompatibilityDetector: Sendable {
 
     private func findPrimaryExecutable(in gameDir: URL, fileManager fm: FileManager) -> URL? {
         guard fm.fileExists(atPath: gameDir.path) else { return nil }
-        let ignoredPrefixes = ["unitycrashhandler", "crashreportclient", "ueprereq", "unins", "dxsetup", "vcredist", "physx"]
+        let ignoredPrefixes = [
+            "unitycrashhandler", "crashreportclient", "ueprereq", "unins",
+            "dxsetup", "dxwebsetup", "vcredist", "physx", "notification_helper",
+            "vconsole"
+        ]
 
         // First look for Unreal Shipping binary (*-Win64-Shipping.exe)
         if let topItems = try? fm.contentsOfDirectory(at: gameDir, includingPropertiesForKeys: nil) {
@@ -346,6 +374,23 @@ public struct GameCompatibilityDetector: Sendable {
                     if let shipping = bins.first(where: { $0.lastPathComponent.lowercased().hasSuffix("-shipping.exe") }) {
                         return shipping
                     }
+                }
+            }
+
+            // Source 2 games store primary binary under game/bin/win64/*.exe
+            let source2BinDir = gameDir.appendingPathComponent("game/bin/win64", isDirectory: true)
+            if let s2Bins = try? fm.contentsOfDirectory(at: source2BinDir, includingPropertiesForKeys: nil) {
+                let s2Exes = s2Bins.filter { url in
+                    guard url.pathExtension.lowercased() == "exe" else { return false }
+                    let lower = url.lastPathComponent.lowercased()
+                    return !ignoredPrefixes.contains(where: { lower.hasPrefix($0) })
+                }
+                if let largest = s2Exes.max(by: {
+                    let a = (try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    let b = (try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+                    return a < b
+                }) {
+                    return largest
                 }
             }
 

@@ -129,6 +129,9 @@ public struct RuntimeEnvironmentBuilder: Sendable {
             }
             env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
             env["MVK_CONFIG_RESUME_LOST_DEVICE"] = "1"
+            if let moltenVKICDPath {
+                env["VK_ICD_FILENAMES"] = moltenVKICDPath
+            }
         case .dxvk:
             dllOverrides.append(contentsOf: [
                 "d3d9=n",
