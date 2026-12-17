@@ -81,7 +81,7 @@ swiftc \
   -o "$OUT_DIR/alloyplay" \
   "${CLI_SOURCES[@]}"
 
-# 4. Compile AlloyPlayApp desktop executable
+# 4. Compile AlloyPlayApp desktop executable & bundle AlloyPlay.app
 APP_SOURCES=("$ROOT_DIR"/Sources/AlloyPlayApp/*.swift)
 swiftc \
   -swift-version 6 \
@@ -93,11 +93,49 @@ swiftc \
   -lAlloyPlayCore \
   -lAlloyPlayUI \
   -Xlinker -rpath -Xlinker "$OUT_DIR" \
+  -Xlinker -rpath -Xlinker "@executable_path/../Frameworks" \
   -o "$OUT_DIR/AlloyPlayApp" \
   "${APP_SOURCES[@]}"
 
+APP_BUNDLE="$OUT_DIR/AlloyPlay.app"
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks"
+cp "$OUT_DIR/AlloyPlayApp" "$APP_BUNDLE/Contents/MacOS/AlloyPlayApp"
+cp "$OUT_DIR/libAlloyPlayCore.dylib" "$APP_BUNDLE/Contents/Frameworks/"
+cp "$OUT_DIR/libAlloyPlayUI.dylib" "$APP_BUNDLE/Contents/Frameworks/"
+cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleExecutable</key>
+  <string>AlloyPlayApp</string>
+  <key>CFBundleIdentifier</key>
+  <string>dev.alloyplay.app</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>AlloyPlay</string>
+  <key>CFBundleDisplayName</key>
+  <string>AlloyPlay</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+
 echo "[done] Built CLI: $OUT_DIR/alloyplay"
-echo "[done] Built App: $OUT_DIR/AlloyPlayApp"
+echo "[done] Built App: $APP_BUNDLE"
 
 if [[ "$RUN_TESTS" -eq 1 ]]; then
   echo "[test] Running standalone core test harness..."
