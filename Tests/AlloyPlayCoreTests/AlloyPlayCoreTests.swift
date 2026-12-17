@@ -127,10 +127,10 @@ final class AlloyPlayCoreTests: XCTestCase {
 
     func testSteamLaunchOptionsBuildsGamepadUIAndCEFFlags() {
         let defaults = SteamLaunchOptions()
-        XCTAssertEqual(defaults.buildSteamArguments(), ["-gamepadui", "-no-cef-sandbox", "-cef-disable-gpu"])
+        XCTAssertEqual(defaults.buildSteamArguments(), ["-gamepadui", "-no-cef-sandbox"])
 
-        let desktop = SteamLaunchOptions(gamepadUI: false, disableCEFSandbox: true, disableCEFGPU: false, extraSteamArgs: ["-silent"])
-        XCTAssertEqual(desktop.buildSteamArguments(), ["-no-cef-sandbox", "-silent"])
+        let safeCEF = SteamLaunchOptions(gamepadUI: false, disableCEFSandbox: true, disableCEFGPU: true, extraSteamArgs: ["-silent"])
+        XCTAssertEqual(safeCEF.buildSteamArguments(), ["-no-cef-sandbox", "-cef-disable-gpu", "-silent"])
     }
 
     func testSteamManagerResolvesExpectedPrefixPaths() {

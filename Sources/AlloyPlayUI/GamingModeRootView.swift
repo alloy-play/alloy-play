@@ -18,7 +18,7 @@ public final class AlloyPlayAppModel: ObservableObject {
     @Published public var steamInstallProgress: SteamInstallProgress?
     @Published public var selectedBackend: GraphicsBackend = .dxmt
     @Published public var enableMetalHUD: Bool = false
-    @Published public var disableCEFGPU: Bool = true
+    @Published public var disableCEFGPU: Bool = false
     @Published public var statusBanner: String?
     @Published public var isSteamRunning: Bool = false
 
@@ -107,9 +107,20 @@ public final class AlloyPlayAppModel: ObservableObject {
             )
             let process = try steamManager.launchSteam(inPrefix: "default", options: options)
             isSteamRunning = true
-            statusBanner = "Launched Steam (-gamepadui) with \(selectedBackend.rawValue.uppercased()) (PID \(process.processIdentifier))."
+            statusBanner = "Launching Steam Gaming Mode (-gamepadui) — games use \(selectedBackend.rawValue.uppercased())..."
 
             Task.detached { [weak self] in
+                // Poll Steam's bootstrap log for a few seconds so first-run updates show live progress
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .seconds(1))
+                    let line = self?.steamManager.latestBootstrapLogLine(inPrefix: "default")
+                    await MainActor.run {
+                        if let line, self?.isSteamRunning == true {
+                            self?.statusBanner = line
+                        }
+                    }
+                    if !process.isRunning { break }
+                }
                 process.waitUntilExit()
                 await MainActor.run {
                     self?.isSteamRunning = false

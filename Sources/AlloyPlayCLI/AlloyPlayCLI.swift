@@ -142,7 +142,7 @@ struct AlloyPlayCLI {
             let options = SteamLaunchOptions(
                 gamepadUI: !rest.contains("--desktop"),
                 disableCEFSandbox: true,
-                disableCEFGPU: !rest.contains("--gpu-cef"),
+                disableCEFGPU: rest.contains("--no-gpu-cef"),
                 backend: backend,
                 enableMetalHUD: rest.contains("--hud")
             )

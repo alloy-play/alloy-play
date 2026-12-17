@@ -114,8 +114,8 @@ struct StandaloneTestRunner {
         // 7. SteamLaunchOptions & SteamManager path resolution
         let steamDefaults = SteamLaunchOptions()
         expect(
-            steamDefaults.buildSteamArguments() == ["-gamepadui", "-no-cef-sandbox", "-cef-disable-gpu"],
-            "SteamLaunchOptions builds -gamepadui + CEF compatibility flags"
+            steamDefaults.buildSteamArguments() == ["-gamepadui", "-no-cef-sandbox"],
+            "SteamLaunchOptions builds -gamepadui + -no-cef-sandbox defaults"
         )
         let steamManager = SteamManager(paths: AlloyPlayPaths(environment: ["ALLOYPLAY_HOME": "/tmp/alloyplay-steam"]))
         expect(

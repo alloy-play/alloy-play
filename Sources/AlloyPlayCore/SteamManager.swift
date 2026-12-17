@@ -11,7 +11,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
     public init(
         gamepadUI: Bool = true,
         disableCEFSandbox: Bool = true,
-        disableCEFGPU: Bool = true,
+        disableCEFGPU: Bool = false,
         backend: GraphicsBackend = .dxmt,
         enableMetalHUD: Bool = false,
         extraSteamArgs: [String] = []
@@ -243,7 +243,11 @@ public struct SteamManager: Sendable {
             throw SteamError.steamExecutableNotFoundAfterInstall(exeURL)
         }
 
-        // Write clean AlloyPlay Steam compatibility notes / ensure steamapps exists
+        // Configure per-app Wine registry overrides so Chromium/steamwebhelper.exe
+        // uses stable builtin WineD3D (MoltenVK) while games launched by Steam still use DXMT/Metal.
+        configureSteamWebHelperOverrides(inPrefix: prefixName)
+
+        // Ensure steamapps directory exists for .acf scanning
         try fm.createDirectory(at: steamAppsURL(inPrefix: prefixName), withIntermediateDirectories: true)
 
         onProgress?(SteamInstallProgress(
@@ -253,6 +257,82 @@ public struct SteamManager: Sendable {
         ))
 
         return status(inPrefix: prefixName)
+    }
+
+    /// Writes prefix-global DllOverrides for games (e.g. DXMT native) AND per-application
+    /// overrides for `steamwebhelper.exe` / `steam.exe` (builtin WineD3D/MoltenVK) so
+    /// Steam's Chromium 126 UI stays rock-solid while games launched by Steam run on DXMT/Metal.
+    public func configureSteamWebHelperOverrides(
+        inPrefix prefixName: String = "default",
+        gameBackend: GraphicsBackend = .dxmt
+    ) {
+        let regOptions = LaunchOptions(backend: .wined3d)
+
+        // 1. Prefix-global DLL overrides for games launched inside this prefix
+        let globalKey = #"HKCU\Software\Wine\DllOverrides"#
+        let globalOverrides: [(String, String)]
+        switch gameBackend {
+        case .dxmt:
+            globalOverrides = [
+                ("d3d10core", "native"),
+                ("d3d11", "native"),
+                ("dxgi", "native"),
+                ("winemetal", "native")
+            ]
+        case .dxvk:
+            globalOverrides = [
+                ("d3d9", "native"),
+                ("d3d10core", "native"),
+                ("d3d11", "native"),
+                ("dxgi", "native")
+            ]
+        case .d3dmetal:
+            globalOverrides = [
+                ("d3d11", "native"),
+                ("d3d12", "native"),
+                ("dxgi", "native")
+            ]
+        case .wined3d:
+            globalOverrides = [
+                ("d3d10core", "builtin"),
+                ("d3d11", "builtin"),
+                ("dxgi", "builtin")
+            ]
+        }
+
+        for (dll, mode) in globalOverrides {
+            _ = try? runner.runWine(
+                prefixName: prefixName,
+                arguments: ["reg", "add", globalKey, "/v", dll, "/t", "REG_SZ", "/d", mode, "/f"],
+                options: regOptions,
+                captureOutput: true
+            )
+        }
+
+        // 2. Per-app overrides for Steam's Chromium UI (must NOT be shadowed by WINEDLLOVERRIDES env)
+        let apps = ["steamwebhelper.exe", "steam.exe"]
+        let steamDlls = ["d3d11", "dxgi", "d3d10core"]
+        for app in apps {
+            let key = #"HKCU\Software\Wine\AppDefaults\\#(app)\DllOverrides"#
+            for dll in steamDlls {
+                _ = try? runner.runWine(
+                    prefixName: prefixName,
+                    arguments: ["reg", "add", key, "/v", dll, "/t", "REG_SZ", "/d", "builtin", "/f"],
+                    options: regOptions,
+                    captureOutput: true
+                )
+            }
+        }
+    }
+
+    /// Reads the latest non-empty status line from Steam's `logs/bootstrap_log.txt` (useful during first-run client update).
+    public func latestBootstrapLogLine(inPrefix prefixName: String = "default") -> String? {
+        let logURL = steamDirectoryURL(inPrefix: prefixName).appendingPathComponent("logs/bootstrap_log.txt")
+        guard let text = try? String(contentsOf: logURL, encoding: .utf8) else { return nil }
+        return text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .last { !$0.isEmpty }
     }
 
     /// Launches the real Windows Steam Client (`steam.exe -gamepadui`) asynchronously and returns its Process handle.
@@ -266,13 +346,18 @@ public struct SteamManager: Sendable {
             throw SteamError.steamNotInstalled(prefixName)
         }
 
+        // Configure prefix-global backend for games + per-app builtin override for Steam CEF UI.
+        configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: options.backend)
+
         let wineArgs = [exeURL.path] + options.buildSteamArguments()
+        // Keep WINEDLLOVERRIDES free of d3d11/dxgi so Wine honors AppDefaults for steamwebhelper.exe
+        // while games inherit the prefix-global DXMT/DXVK/D3DMetal DllOverrides from registry.
         let launchOptions = LaunchOptions(
             backend: options.backend,
             enableMetalHUD: options.enableMetalHUD,
             enableMsync: true,
             extraEnvironment: [
-                // Keep steamwebhelper responsive on Wine WoW64 + macOS
+                "WINEDLLOVERRIDES": "winemenubuilder.exe=d",
                 "STEAM_DISABLE_BROWSER_SANDBOX": "1",
                 "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
             ]
