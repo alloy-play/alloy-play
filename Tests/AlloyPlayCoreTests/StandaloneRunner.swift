@@ -124,6 +124,73 @@ struct StandaloneTestRunner {
             "SteamManager resolves drive_c/Program Files (x86)/Steam/steam.exe"
         )
 
+        // 8. Auto-Compat PE architecture & UE5 -dx11 detection
+        let fakeSteamApps = FileManager.default.temporaryDirectory.appendingPathComponent("alloyplay-compat-\(UUID().uuidString)", isDirectory: true)
+        let ue5GameDir = fakeSteamApps.appendingPathComponent("common/TestUE5Game", isDirectory: true)
+        let ue5Win64 = ue5GameDir.appendingPathComponent("Game/Binaries/Win64", isDirectory: true)
+        let ue5D3D12 = ue5Win64.appendingPathComponent("D3D12", isDirectory: true)
+        let ue5EngineBin = ue5GameDir.appendingPathComponent("Engine/Binaries", isDirectory: true)
+        try? FileManager.default.createDirectory(at: ue5D3D12, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: ue5EngineBin, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fakeSteamApps) }
+
+        var pe64 = Data(repeating: 0, count: 128)
+        pe64[0] = 0x4D; pe64[1] = 0x5A // MZ
+        pe64[60] = 0x40 // e_lfanew = 64
+        pe64[64] = 0x50; pe64[65] = 0x45 // PE\0\0
+        pe64[68] = 0x64; pe64[69] = 0x86 // IMAGE_FILE_MACHINE_AMD64
+        let shippingExe = ue5Win64.appendingPathComponent("Game-Win64-Shipping.exe")
+        try? pe64.write(to: shippingExe)
+
+        let ue5Manifest = SteamAppManifest(appID: 999999, name: "Test UE5 Game", installDir: "TestUE5Game")
+        let ue5Report = GameCompatibilityDetector().inspect(manifest: ue5Manifest, steamAppsURL: fakeSteamApps, hasLocalD3DMetal: false)
+        expect(ue5Report.engine == .unreal5, "Auto-Compat detects Unreal Engine 5")
+        expect(ue5Report.architecture == .x64, "PE header parser detects 64-bit x64 executable")
+        expect(ue5Report.autoLaunchArguments.contains("-dx11"), "Auto-Compat auto-adds -dx11 for UE5 DX12 without D3DMetal")
+
+        // 9. Steam localconfig.vdf LaunchOptions injector
+        let sampleVDF = """
+        "UserLocalConfigStore"
+        {
+        \t"Software"
+        \t{
+        \t\t"Valve"
+        \t\t{
+        \t\t\t"Steam"
+        \t\t\t{
+        \t\t\t\t"apps"
+        \t\t\t\t{
+        \t\t\t\t\t"4704690"
+        \t\t\t\t\t{
+        \t\t\t\t\t\t"LastPlayed"\t\t"1797480670"
+        \t\t\t\t\t}
+        \t\t\t\t}
+        \t\t\t}
+        \t\t}
+        \t}
+        }
+        """
+        let injectedVDF = SteamLaunchOptionsSync.injectLaunchOptionsIfMissing(inVDF: sampleVDF, appID: 4704690, launchOptions: "-dx11")
+        expect(injectedVDF?.contains("\"LaunchOptions\"\t\t\"-dx11\"") == true, "SteamLaunchOptionsSync injects -dx11 when missing")
+        let skippedAgain = injectedVDF.flatMap { SteamLaunchOptionsSync.injectLaunchOptionsIfMissing(inVDF: $0, appID: 4704690, launchOptions: "-dx12") }
+        expect(skippedAgain == nil, "SteamLaunchOptionsSync does not overwrite existing LaunchOptions")
+
+        // 10. Debug Mode flag + GameProfileStore persistence
+        expect(AlloyPlaySettings.environmentRequestsDebugMode(["ALLOYPLAY_DEBUG": "1"]) == true, "ALLOYPLAY_DEBUG=1 activates debug mode")
+        let profile = GameLaunchProfile(appID: 999999, backend: .dxmt, forceDX11Override: nil, enableMetalHUDOverride: nil, customLaunchArgs: "-windowed")
+        expect(profile.resolvedLaunchArguments(compat: ue5Report) == ["-dx11", "-windowed"], "GameLaunchProfile merges auto -dx11 + custom args")
+        expect(profile.resolvedMetalHUD(debugMode: true) == true, "Debug mode enables Metal Performance HUD by default")
+
+        // 11. Wine process telemetry parser
+        let samplePS = """
+        99190 3.2 120000 C:\\Program Files (x86)\\Steam\\steam.exe -gamepadui
+        99388 1.5 90000 C:\\Program Files (x86)\\Steam\\bin\\cef\\cef.win64\\steamwebhelper.exe
+        91900 180.5 650000 C:\\Program Files (x86)\\Steam\\steamapps\\common\\MECCHA CHAMELEON\\Chameleon\\Binaries\\Win64\\PenguinHotel-Win64-Shipping.exe -dx11
+        """
+        let parsedProcs = SystemTelemetrySampler.parseWineProcessList(samplePS)
+        expect(parsedProcs.steamRunning == true, "Telemetry parser detects running steam.exe")
+        expect(parsedProcs.games.first?.name == "PenguinHotel-Win64-Shipping.exe", "Telemetry parser isolates active Windows game process")
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)

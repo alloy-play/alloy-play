@@ -29,6 +29,61 @@ struct AlloyPlayCLI {
         case "steam":
             try await handleSteam(Array(arguments.dropFirst()), steamManager: steamManager)
 
+        case "compat":
+            let prefixName = parseOption("--prefix", in: Array(arguments.dropFirst())) ?? "default"
+            let games = steamManager.installedGameLibrary(inPrefix: prefixName)
+            if games.isEmpty {
+                print("No playable Steam games found in prefix '\(prefixName)'.")
+            } else {
+                for g in games {
+                    let flags = g.compat.autoLaunchArguments.isEmpty ? "(none)" : g.compat.autoLaunchArguments.joined(separator: " ")
+                    print("[\(g.manifest.appID)] \(g.manifest.name)")
+                    print("  Engine: \(g.compat.engine.rawValue) | Arch: \(g.compat.architecture.rawValue) | Rating: \(g.compat.rating.rawValue)")
+                    print("  Backend: \(g.compat.recommendedBackend.rawValue.uppercased()) | Auto Flags: \(flags)")
+                    if let note = g.compat.notes.first {
+                        print("  Note: \(note)")
+                    }
+                }
+            }
+
+        case "telemetry":
+            let sampler = SystemTelemetrySampler()
+            _ = sampler.sample()
+            try? await Task.sleep(for: .milliseconds(350))
+            let snap = sampler.sample()
+            let tempText = snap.socTemperatureCelsius.map { String(format: "%.1f °C", $0) } ?? "N/A"
+            let peakText = snap.peakTemperatureCelsius.map { String(format: "%.1f °C", $0) } ?? "N/A"
+            print("AlloyPlay System Telemetry")
+            print("--------------------------")
+            print("SoC Temp:     \(tempText) (Peak: \(peakText), Thermal: \(snap.thermalState.rawValue))")
+            print(String(format: "CPU Usage:    %.1f%%", snap.cpuUsagePercent))
+            print(String(format: "Memory:       %.2f / %.0f GB", snap.memoryUsedGB, snap.memoryTotalGB))
+            print("Steam Active: \(snap.isSteamRunning ? "yes" : "no")")
+            if snap.activeWineGames.isEmpty {
+                print("Active Games: (none)")
+            } else {
+                for g in snap.activeWineGames {
+                    print(String(format: "Active Game:  %@ (PID %d, CPU %.1f%%, RAM %.0f MB)", g.name, g.pid, g.cpuPercent, g.memoryMB))
+                }
+            }
+
+        case "debug":
+            let sub = arguments.dropFirst().first ?? "status"
+            let store = GameProfileStore(paths: paths)
+            var settings = store.loadSettings()
+            switch sub {
+            case "on", "true", "1":
+                settings.debugMode = true
+                try store.saveSettings(settings)
+                print("Debug Mode enabled (Floating Telemetry HUD + Metal FPS HUD).")
+            case "off", "false", "0":
+                settings.debugMode = false
+                try store.saveSettings(settings)
+                print("Debug Mode disabled.")
+            default:
+                print("Debug Mode: \(settings.debugMode ? "ON" : "OFF") (Corner: \(settings.hudCorner.rawValue))")
+            }
+
         case "catalog":
             let resolution = await RuntimeCatalogClient().resolveCatalog()
             switch resolution.source {
@@ -170,6 +225,28 @@ struct AlloyPlayCLI {
                 }
             }
 
+        case "launch-game":
+            guard let appIDStr = positionalArgs(from: rest, optionsWithValues: ["--prefix", "--backend"]).first,
+                  let appID = Int(appIDStr) else {
+                fputs("Usage: alloyplay steam launch-game <appID> [--prefix name] [--debug]\n", stderr)
+                exit(2)
+            }
+            let library = steamManager.installedGameLibrary(inPrefix: prefixName)
+            let match = library.first { $0.manifest.appID == appID }
+            let store = GameProfileStore()
+            let settings = store.loadSettings()
+            let debugMode = rest.contains("--debug") || settings.debugMode
+            let profile = store.profile(for: appID, compat: match?.compat)
+            let result = try steamManager.launchGame(
+                appID: appID,
+                inPrefix: prefixName,
+                profile: profile,
+                compat: match?.compat,
+                debugMode: debugMode
+            )
+            let flags = result.appliedArguments.isEmpty ? "(none)" : result.appliedArguments.joined(separator: " ")
+            print("Launched AppID \(appID) via \(result.backend.rawValue.uppercased()) | flags: \(flags) | Metal HUD: \(result.metalHUDEnabled ? "ON" : "OFF")")
+
         default:
             fputs("Unknown steam subcommand: \(sub)\n", stderr)
             exit(2)
@@ -309,16 +386,21 @@ struct AlloyPlayCLI {
 
     static func printUsage() {
         print("""
-        AlloyPlay CLI (Milestone 2 — Core Runner, Auto CDN Bootstrap & Steam Integration)
+        AlloyPlay CLI (Milestone 3 — Gaming Mode, Auto-Compat & Debug Telemetry)
 
         Commands:
           catalog                                   Show resolved CDN runtime catalog URLs
           bootstrap [--force] [--skip-dxvk] [--skip-moltenvk] [--no-prefix]
                                                     Auto-fetch Wine/DXMT/DXVK/MoltenVK from CDN & init prefix
+          compat [--prefix name]                    Inspect installed games with Auto-Compat engine/arch/flag detection
+          telemetry                                 Print live Apple Silicon temperature, CPU, RAM & active Wine games
+          debug <on|off|status>                     Toggle persisted Debug Mode flag (corner HUD + Metal FPS HUD)
           steam status [--prefix name]              Show Steam installation status & game count
           steam install [--prefix name] [--force]   Fetch SteamSetup.exe from Valve CDN & install silently
           steam launch [--prefix name] [--backend <backend>] [--hud] [--desktop] [--gpu-cef] [--wait]
                                                     Launch real Windows Steam Client (-gamepadui by default)
+          steam launch-game <appID> [--prefix name] [--debug]
+                                                    Launch a Steam game with Auto-Compat flags & Metal HUD
           steam games [--prefix name]               List installed Steam games parsed from .acf manifests
           doctor                                    Check Rosetta 2, Wine, DXMT, and prefix health
           status                                    Show installed runtime versions and prefixes

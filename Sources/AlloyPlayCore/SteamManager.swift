@@ -1,4 +1,41 @@
 import Foundation
+import Darwin
+
+public struct SteamLibraryGame: Sendable, Equatable, Identifiable {
+    public let manifest: SteamAppManifest
+    public let compat: GameCompatibilityReport
+    public let artwork: GameArtworkPaths
+
+    public var id: Int { manifest.appID }
+
+    public init(manifest: SteamAppManifest, compat: GameCompatibilityReport, artwork: GameArtworkPaths) {
+        self.manifest = manifest
+        self.compat = compat
+        self.artwork = artwork
+    }
+}
+
+public struct GameLaunchResult: @unchecked Sendable {
+    public let appID: Int
+    public let process: Process
+    public let appliedArguments: [String]
+    public let backend: GraphicsBackend
+    public let metalHUDEnabled: Bool
+
+    public init(
+        appID: Int,
+        process: Process,
+        appliedArguments: [String],
+        backend: GraphicsBackend,
+        metalHUDEnabled: Bool
+    ) {
+        self.appID = appID
+        self.process = process
+        self.appliedArguments = appliedArguments
+        self.backend = backend
+        self.metalHUDEnabled = metalHUDEnabled
+    }
+}
 
 public struct SteamLaunchOptions: Sendable, Equatable {
     public var gamepadUI: Bool
@@ -384,6 +421,9 @@ public struct SteamManager: Sendable {
         }
 
         configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: options.backend)
+        if !isSteamProcessRunning() {
+            _ = syncAutoCompatToSteam(inPrefix: prefixName)
+        }
 
         let wineArgs = [exeURL.path] + options.buildSteamArguments()
         let hasBundledDXMT = (try? runner.loadManifest().hasBundledDXMT) ?? false
@@ -409,6 +449,178 @@ public struct SteamManager: Sendable {
             options: launchOptions,
             workingDirectory: steamDirectoryURL(inPrefix: prefixName)
         )
+    }
+
+    /// Returns installed playable Steam games enriched with Auto-Compat reports and local Steam cover art.
+    public func installedGameLibrary(inPrefix prefixName: String = "default") -> [SteamLibraryGame] {
+        let steamDir = steamDirectoryURL(inPrefix: prefixName)
+        let steamAppsDir = steamAppsURL(inPrefix: prefixName)
+        let manifests = SteamManifestParser().scanSteamAppsDirectory(steamAppsDir)
+        let detector = GameCompatibilityDetector()
+        let hasD3DMetal = AlloyPlayPaths.detectLocalD3DMetalLibrary() != nil
+
+        return manifests
+            .filter { !GameCompatibilityDetector.redistAppIDs.contains($0.appID) }
+            .map { manifest in
+                let compat = detector.inspect(
+                    manifest: manifest,
+                    steamAppsURL: steamAppsDir,
+                    hasLocalD3DMetal: hasD3DMetal
+                )
+                let artwork = detector.resolveArtwork(appID: manifest.appID, steamDirectoryURL: steamDir)
+                return SteamLibraryGame(manifest: manifest, compat: compat, artwork: artwork)
+            }
+    }
+
+    /// Writes auto-detected launch flags (e.g. `-dx11` for UE5) into `localconfig.vdf` for apps
+    /// without existing custom `LaunchOptions`. Best called while Steam is not running.
+    @discardableResult
+    public func syncAutoCompatToSteam(inPrefix prefixName: String = "default") -> Int {
+        let library = installedGameLibrary(inPrefix: prefixName)
+        let reports = library.map(\.compat)
+        return SteamLaunchOptionsSync().syncAutoLaunchOptions(
+            inSteamDirectory: steamDirectoryURL(inPrefix: prefixName),
+            reports: reports
+        )
+    }
+
+    /// Checks whether a Steam client process (`steam.exe`) is currently active.
+    public func isSteamProcessRunning() -> Bool {
+        SystemTelemetrySampler().sample().isSteamRunning
+    }
+
+    /// Launches a specific Steam game through `steam.exe -applaunch <appID>` with auto-detected
+    /// compatibility flags (e.g. `-dx11`), per-game backend settings, and optional Metal Performance HUD.
+    @discardableResult
+    public func launchGame(
+        appID: Int,
+        inPrefix prefixName: String = "default",
+        profile: GameLaunchProfile,
+        compat: GameCompatibilityReport?,
+        debugMode: Bool
+    ) throws -> GameLaunchResult {
+        let exeURL = steamExecutableURL(inPrefix: prefixName)
+        guard FileManager.default.fileExists(atPath: exeURL.path) else {
+            throw SteamError.steamNotInstalled(prefixName)
+        }
+
+        let resolvedArgs = profile.resolvedLaunchArguments(compat: compat)
+        let enableHUD = profile.resolvedMetalHUD(debugMode: debugMode)
+        let steamAlreadyRunning = isSteamProcessRunning()
+
+        if !steamAlreadyRunning {
+            configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: profile.backend)
+            _ = syncAutoCompatToSteam(inPrefix: prefixName)
+        }
+
+        var steamArgs: [String] = []
+        if !steamAlreadyRunning {
+            steamArgs.append(contentsOf: ["-gamepadui", "-no-cef-sandbox"])
+        }
+        steamArgs.append("-applaunch")
+        steamArgs.append(String(appID))
+        steamArgs.append(contentsOf: resolvedArgs)
+
+        let extraEnv: [String: String] = [
+            "STEAM_DISABLE_BROWSER_SANDBOX": "1",
+            "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
+        ]
+
+        let launchOptions = LaunchOptions(
+            backend: profile.backend,
+            enableMetalHUD: enableHUD,
+            enableMsync: true,
+            extraEnvironment: extraEnv
+        )
+
+        let process = try runner.spawnWine(
+            prefixName: prefixName,
+            arguments: [exeURL.path] + steamArgs,
+            options: launchOptions,
+            workingDirectory: steamDirectoryURL(inPrefix: prefixName)
+        )
+
+        return GameLaunchResult(
+            appID: appID,
+            process: process,
+            appliedArguments: resolvedArgs,
+            backend: profile.backend,
+            metalHUDEnabled: enableHUD
+        )
+    }
+
+    /// Silently installs Steamworks `_CommonRedist` packages (DirectX Jun2010, VC++ 2010, PhysX)
+    /// into the prefix if they exist on disk and native `d3dcompiler_43.dll` is not yet installed.
+    @discardableResult
+    public func installCommonRedistIfNeeded(
+        inPrefix prefixName: String = "default",
+        force: Bool = false
+    ) -> [String] {
+        let fm = FileManager.default
+        let prefixDir = paths.prefixDirectory(named: prefixName)
+        let syswow64D3DCompiler = prefixDir.appendingPathComponent("drive_c/windows/syswow64/d3dcompiler_43.dll")
+        let d3dSize = (try? syswow64D3DCompiler.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let needsDirectX = force || d3dSize < 500_000
+
+        let commonRedistDir = steamAppsURL(inPrefix: prefixName)
+            .appendingPathComponent("common/Steamworks Shared/_CommonRedist", isDirectory: true)
+        guard fm.fileExists(atPath: commonRedistDir.path) else {
+            return []
+        }
+
+        var installed: [String] = []
+        let opts = LaunchOptions(backend: .wined3d)
+
+        if needsDirectX {
+            let dxSetup = commonRedistDir.appendingPathComponent("DirectX/Jun2010/DXSETUP.exe")
+            if fm.fileExists(atPath: dxSetup.path) {
+                if let res = try? runner.runWine(prefixName: prefixName, arguments: [dxSetup.path, "/silent"], options: opts, captureOutput: true),
+                   res.exitCode == 0 {
+                    installed.append("DirectX Jun2010")
+                    for dll in ["d3dcompiler_43", "d3dcompiler_47", "d3dx11_43", "d3dx10_43", "d3dx9_43"] {
+                        _ = try? runner.runWine(
+                            prefixName: prefixName,
+                            arguments: ["reg", "add", #"HKCU\Software\Wine\DllOverrides"#, "/v", dll, "/t", "REG_SZ", "/d", "native,builtin", "/f"],
+                            options: opts,
+                            captureOutput: true
+                        )
+                    }
+                }
+            }
+        }
+
+        let vc2010x86 = commonRedistDir.appendingPathComponent("vcredist/2010/vcredist_x86.exe")
+        let msvcr100 = prefixDir.appendingPathComponent("drive_c/windows/syswow64/msvcr100.dll")
+        let msvcrSize = (try? msvcr100.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        if (force || msvcrSize < 500_000), fm.fileExists(atPath: vc2010x86.path) {
+            if let res = try? runner.runWine(prefixName: prefixName, arguments: [vc2010x86.path, "/q", "/norestart"], options: opts, captureOutput: true),
+               res.exitCode == 0 {
+                installed.append("VC++ 2010 x86")
+                for dll in ["msvcr100", "msvcp100"] {
+                    _ = try? runner.runWine(
+                        prefixName: prefixName,
+                        arguments: ["reg", "add", #"HKCU\Software\Wine\DllOverrides"#, "/v", dll, "/t", "REG_SZ", "/d", "native,builtin", "/f"],
+                        options: opts,
+                        captureOutput: true
+                    )
+                }
+            }
+        }
+
+        return installed
+    }
+
+    /// Terminates active Wine game processes without killing Steam itself.
+    @discardableResult
+    public func forceKillActiveGames() -> [String] {
+        let games = SystemTelemetrySampler().sample().activeWineGames
+        var killed: [String] = []
+        for proc in games {
+            if kill(proc.pid, SIGTERM) == 0 {
+                killed.append(proc.name)
+            }
+        }
+        return killed
     }
 
     private func downloadSteamInstaller(
