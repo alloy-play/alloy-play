@@ -10,7 +10,8 @@
 
 <p align="center">
   <a href="https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg"><strong>Download Latest DMG (Apple Silicon)</strong></a> ·
-  <a href="https://github.com/alloy-play/alloy-play/releases">All Releases</a>
+  <a href="https://github.com/alloy-play/alloy-play/releases">All Releases</a> ·
+  <a href="LICENSE">GPL-3.0 License</a>
 </p>
 
 Instead of being a thin launcher wrapper, **AlloyPlay** orchestrates the real **Windows Steam Client** (`-gamepadui`) and Windows PC games on Apple Silicon Macs through an automated, zero-script compatibility and telemetry pipeline:
@@ -361,11 +362,13 @@ AlloyPlay/
 
 ---
 
-## Legal & Binary Policy
+## Legal, License & Binary Policy
 
+- **License:** AlloyPlay is free and open-source software licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**. It is provided *"as is"*, without warranty of any kind.
 - **Zero proprietary binaries in Git:** Never commit Apple `D3DMetal` (Game Porting Toolkit), `SteamSetup.exe`, Wine archives, `.exe`/`.dll`/`.so`/`.dylib` files, or game assets (enforced via `.gitignore`).
-- **Dynamic open-source runtime fetch:** All open-source components (Wine, DXMT, DXVK, MoltenVK) and official Valve `SteamSetup.exe` are fetched directly from upstream CDNs into `~/Library/Application Support/AlloyPlay/`.
+- **Dynamic open-source runtime fetch:** All open-source components (Wine — LGPL-2.1, DXMT — MIT, DXVK — zlib, MoltenVK — Apache-2.0) and official Valve `SteamSetup.exe` are fetched directly from their upstream CDNs into `~/Library/Application Support/AlloyPlay/`.
 - **Optional external D3DMetal:** If you separately install Apple Game Porting Toolkit on your Mac, AlloyPlay detects it automatically at runtime without bundling or redistributing it.
+- **Trademarks & Affiliation Disclaimer:** AlloyPlay is an independent open-source project and is **not** affiliated with, endorsed by, or sponsored by Apple Inc., Valve Corporation, or Microsoft Corporation. *Apple, macOS, Apple Silicon, Metal, Steam, SteamOS, Windows,* and *DirectX* are trademarks or registered trademarks of their respective owners. Users are responsible for complying with the terms of service and EULAs of all third-party software and games they run.
 
 ---
 
