@@ -86,4 +86,42 @@ final class AlloyPlayCoreTests: XCTestCase {
         XCTAssertEqual(paths.manifestURL.path, "/tmp/custom-alloyplay/runtime/manifest.json")
         XCTAssertEqual(paths.prefixDirectory(named: "steam").path, "/tmp/custom-alloyplay/prefixes/steam")
     }
+
+    func testCatalogArtifactIncludesPrimaryAndMirrorURLs() throws {
+        let json = """
+        {
+          "schemaVersion": 1,
+          "channel": "staging",
+          "updatedAt": "2026-12-17T00:00:00Z",
+          "components": {
+            "wine": {
+              "version": "staging-11.23",
+              "url": "https://cdn.example.com/wine.tar.xz",
+              "mirrors": ["https://mirror.example.com/wine.tar.xz"],
+              "archiveFormat": "tar.xz"
+            },
+            "dxmt": {
+              "version": "v0.81",
+              "url": "https://cdn.example.com/dxmt.tar.gz",
+              "mirrors": [],
+              "archiveFormat": "tar.gz"
+            }
+          }
+        }
+        """
+        let catalog = try JSONDecoder().decode(RuntimeCatalog.self, from: Data(json.utf8))
+        XCTAssertEqual(catalog.channel, "staging")
+        XCTAssertEqual(catalog.components.wine.candidateURLs.count, 2)
+        XCTAssertEqual(catalog.components.dxmt.archiveFormat, .tarGZ)
+    }
+
+    func testVerifySHA256MatchesExpectedDigest() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("alloyplay-sha-\(UUID().uuidString)")
+        try Data("alloyplay".utf8).write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        // sha256("alloyplay")
+        let expected = "4ba8e40951b014edb6228bfe7654be3ee81f61c5fed08804bae76e9f87e10d3d"
+        XCTAssertTrue(try RuntimeBootstrapper.verifySHA256(of: tmp, expectedHex: expected))
+        XCTAssertFalse(try RuntimeBootstrapper.verifySHA256(of: tmp, expectedHex: "0000"))
+    }
 }

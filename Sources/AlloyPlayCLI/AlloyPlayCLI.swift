@@ -3,27 +3,64 @@ import AlloyPlayCore
 
 @main
 struct AlloyPlayCLI {
-    static func main() {
+    static func main() async {
         let args = Array(CommandLine.arguments.dropFirst())
         do {
-            try run(arguments: args)
+            try await run(arguments: args)
         } catch {
             fputs("Error: \(error.localizedDescription)\n", stderr)
             exit(1)
         }
     }
 
-    static func run(arguments: [String]) throws {
+    static func run(arguments: [String]) async throws {
         guard let command = arguments.first else {
             printUsage()
             return
         }
 
         let paths = AlloyPlayPaths()
+        let bootstrapper = RuntimeBootstrapper(paths: paths)
         let runner = WineProcessRunner(paths: paths)
         let prefixManager = PrefixManager(paths: paths, runner: runner)
 
         switch command {
+        case "catalog":
+            let resolution = await RuntimeCatalogClient().resolveCatalog()
+            switch resolution.source {
+            case .remoteCDN(let url):
+                print("Catalog Source: Remote CDN (\(url.absoluteString))")
+            case .builtInFallback(let reason):
+                print("Catalog Source: Built-in upstream CDN (\(reason))")
+            }
+            print("Channel:        \(resolution.catalog.channel)")
+            print("Wine:           \(resolution.catalog.components.wine.version) -> \(resolution.catalog.components.wine.url.absoluteString)")
+            print("DXMT:           \(resolution.catalog.components.dxmt.version) -> \(resolution.catalog.components.dxmt.url.absoluteString)")
+            if let dxvk = resolution.catalog.components.dxvk {
+                print("DXVK:           \(dxvk.version) -> \(dxvk.url.absoluteString)")
+            }
+            if let mvk = resolution.catalog.components.moltenvk {
+                print("MoltenVK:       \(mvk.version) -> \(mvk.url.absoluteString)")
+            }
+            if let steam = resolution.catalog.components.steamInstaller {
+                print("SteamSetup:     \(steam.version) -> \(steam.url.absoluteString)")
+            }
+
+        case "bootstrap":
+            let rest = Array(arguments.dropFirst())
+            let options = BootstrapOptions(
+                forceRedownload: rest.contains("--force"),
+                includeDXVK: !rest.contains("--skip-dxvk"),
+                includeMoltenVK: !rest.contains("--skip-moltenvk"),
+                initializeDefaultPrefix: !rest.contains("--no-prefix")
+            )
+            let result = try await bootstrapper.ensureReady(options: options) { progress in
+                let pct = Int((progress.fractionCompleted * 100).rounded())
+                print("[\(String(format: "%3d", pct))%] \(progress.message)")
+            }
+            let fetched = result.downloadedComponents.isEmpty ? "none (all cached)" : result.downloadedComponents.joined(separator: ", ")
+            print("Ready! Wine \(result.manifest.wineVersion), DXMT \(result.manifest.dxmtVersion) | fetched: \(fetched)")
+
         case "doctor":
             let report = EnvironmentDoctor(paths: paths).run()
             print("AlloyPlay Environment Doctor")
@@ -47,10 +84,10 @@ struct AlloyPlayCLI {
             print("Prefixes:     \(prefixes.isEmpty ? "(none)" : prefixes.joined(separator: ", "))")
 
         case "prefix":
-            try handlePrefix(Array(arguments.dropFirst()), manager: prefixManager)
+            try await handlePrefix(Array(arguments.dropFirst()), bootstrapper: bootstrapper, manager: prefixManager, paths: paths)
 
         case "run":
-            try handleRun(Array(arguments.dropFirst()), runner: runner)
+            try await handleRun(Array(arguments.dropFirst()), bootstrapper: bootstrapper, runner: runner, paths: paths)
 
         case "kill":
             let prefixName = parseOption("--prefix", in: Array(arguments.dropFirst())) ?? "default"
@@ -67,7 +104,12 @@ struct AlloyPlayCLI {
         }
     }
 
-    static func handlePrefix(_ args: [String], manager: PrefixManager) throws {
+    static func handlePrefix(
+        _ args: [String],
+        bootstrapper: RuntimeBootstrapper,
+        manager: PrefixManager,
+        paths: AlloyPlayPaths
+    ) async throws {
         guard let sub = args.first else {
             print("Usage: alloyplay prefix <init|list> [name] [--backend dxmt|dxvk|d3dmetal|wined3d]")
             return
@@ -83,6 +125,13 @@ struct AlloyPlayCLI {
                 }
             }
         case "init":
+            if !FileManager.default.fileExists(atPath: paths.manifestURL.path) {
+                print("Runtime not present locally — fetching automatically from CDN...")
+                _ = try await bootstrapper.ensureReady(options: BootstrapOptions(initializeDefaultPrefix: false)) { p in
+                    let pct = Int((p.fractionCompleted * 100).rounded())
+                    print("[\(String(format: "%3d", pct))%] \(p.message)")
+                }
+            }
             let rest = Array(args.dropFirst())
             let backendRaw = parseOption("--backend", in: rest) ?? "dxmt"
             guard let backend = GraphicsBackend(rawValue: backendRaw) else {
@@ -99,7 +148,20 @@ struct AlloyPlayCLI {
         }
     }
 
-    static func handleRun(_ args: [String], runner: WineProcessRunner) throws {
+    static func handleRun(
+        _ args: [String],
+        bootstrapper: RuntimeBootstrapper,
+        runner: WineProcessRunner,
+        paths: AlloyPlayPaths
+    ) async throws {
+        if !FileManager.default.fileExists(atPath: paths.manifestURL.path) {
+            print("Runtime not present locally — fetching automatically from CDN...")
+            _ = try await bootstrapper.ensureReady(options: BootstrapOptions(initializeDefaultPrefix: true)) { p in
+                let pct = Int((p.fractionCompleted * 100).rounded())
+                print("[\(String(format: "%3d", pct))%] \(p.message)")
+            }
+        }
+
         let prefixName = parseOption("--prefix", in: args) ?? "default"
         let backendRaw = parseOption("--backend", in: args) ?? "dxmt"
         guard let backend = GraphicsBackend(rawValue: backendRaw) else {
@@ -175,15 +237,18 @@ struct AlloyPlayCLI {
 
     static func printUsage() {
         print("""
-        AlloyPlay CLI (Milestone 1 — Core Runner)
+        AlloyPlay CLI (Milestone 1 — Core Runner & Auto CDN Bootstrap)
 
         Commands:
+          catalog                                   Show resolved CDN runtime catalog URLs
+          bootstrap [--force] [--skip-dxvk] [--skip-moltenvk] [--no-prefix]
+                                                    Auto-fetch Wine/DXMT/DXVK/MoltenVK from CDN & init prefix
           doctor                                    Check Rosetta 2, Wine, DXMT, and prefix health
           status                                    Show installed runtime versions and prefixes
           prefix list                               List initialized Wine prefixes
           prefix init [name] [--backend <backend>]  Create prefix and install graphics backend (default: dxmt)
           run [--prefix name] [--backend <backend>] [--hud] [--] <exe> [args...]
-                                                    Execute a Windows binary through Wine + Metal
+                                                    Execute a Windows binary through Wine + Metal (auto-fetches runtime if missing)
           kill [--prefix name]                      Stop all Wine processes in a prefix
         """)
     }

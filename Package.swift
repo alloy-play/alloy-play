@@ -9,7 +9,8 @@ let package = Package(
     products: [
         .library(name: "AlloyPlayCore", targets: ["AlloyPlayCore"]),
         .library(name: "AlloyPlayUI", targets: ["AlloyPlayUI"]),
-        .executable(name: "alloyplay", targets: ["AlloyPlayCLI"])
+        .executable(name: "alloyplay", targets: ["AlloyPlayCLI"]),
+        .executable(name: "AlloyPlayApp", targets: ["AlloyPlayApp"])
     ],
     targets: [
         .target(
@@ -25,6 +26,11 @@ let package = Package(
             name: "AlloyPlayCLI",
             dependencies: ["AlloyPlayCore"],
             path: "Sources/AlloyPlayCLI"
+        ),
+        .executableTarget(
+            name: "AlloyPlayApp",
+            dependencies: ["AlloyPlayCore", "AlloyPlayUI"],
+            path: "Sources/AlloyPlayApp"
         ),
         .testTarget(
             name: "AlloyPlayCoreTests",

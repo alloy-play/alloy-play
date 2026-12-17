@@ -77,6 +77,40 @@ struct StandaloneTestRunner {
         let paths = AlloyPlayPaths(environment: ["ALLOYPLAY_HOME": "/tmp/custom-alloyplay"])
         expect(paths.manifestURL.path == "/tmp/custom-alloyplay/runtime/manifest.json", "ALLOYPLAY_HOME override works")
 
+        // 5. CDN catalog JSON decode & mirrors
+        let catalogJSON = """
+        {
+          "schemaVersion": 1,
+          "channel": "staging",
+          "updatedAt": "2026-12-17T00:00:00Z",
+          "components": {
+            "wine": {
+              "version": "staging-11.23",
+              "url": "https://cdn.example.com/wine.tar.xz",
+              "mirrors": ["https://mirror.example.com/wine.tar.xz"],
+              "archiveFormat": "tar.xz"
+            },
+            "dxmt": {
+              "version": "v0.81",
+              "url": "https://cdn.example.com/dxmt.tar.gz",
+              "mirrors": [],
+              "archiveFormat": "tar.gz"
+            }
+          }
+        }
+        """
+        let decoded = try? JSONDecoder().decode(RuntimeCatalog.self, from: Data(catalogJSON.utf8))
+        expect(decoded?.components.wine.candidateURLs.count == 2, "CDN catalog decodes primary + mirror URLs")
+        expect(RuntimeCatalog.builtInDefault.components.steamInstaller?.candidateURLs.count == 2, "Built-in catalog has Steam CDN + mirror")
+
+        // 6. SHA-256 verification helper
+        let tmpFile = FileManager.default.temporaryDirectory.appendingPathComponent("alloyplay-sha-\(UUID().uuidString)")
+        try? Data("alloyplay".utf8).write(to: tmpFile)
+        defer { try? FileManager.default.removeItem(at: tmpFile) }
+        let okHash = (try? RuntimeBootstrapper.verifySHA256(of: tmpFile, expectedHex: "4ba8e40951b014edb6228bfe7654be3ee81f61c5fed08804bae76e9f87e10d3d")) == true
+        let badHash = (try? RuntimeBootstrapper.verifySHA256(of: tmpFile, expectedHex: "deadbeef")) == false
+        expect(okHash && badHash, "RuntimeBootstrapper.verifySHA256 validates digests accurately")
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)

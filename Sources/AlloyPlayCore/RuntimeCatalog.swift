@@ -1,0 +1,177 @@
+import Foundation
+
+public enum ArchiveFormat: String, Codable, Sendable {
+    case tarXZ = "tar.xz"
+    case tarGZ = "tar.gz"
+    case tar = "tar"
+    case exe = "exe"
+}
+
+public struct CatalogArtifact: Codable, Sendable, Equatable {
+    public let version: String
+    public let url: URL
+    public let mirrors: [URL]
+    public let sha256: String?
+    public let archiveFormat: ArchiveFormat
+
+    public init(
+        version: String,
+        url: URL,
+        mirrors: [URL] = [],
+        sha256: String? = nil,
+        archiveFormat: ArchiveFormat
+    ) {
+        self.version = version
+        self.url = url
+        self.mirrors = mirrors
+        self.sha256 = sha256
+        self.archiveFormat = archiveFormat
+    }
+
+    public var candidateURLs: [URL] {
+        [url] + mirrors
+    }
+}
+
+public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
+    public let wine: CatalogArtifact
+    public let dxmt: CatalogArtifact
+    public let dxvk: CatalogArtifact?
+    public let moltenvk: CatalogArtifact?
+    public let steamInstaller: CatalogArtifact?
+
+    public init(
+        wine: CatalogArtifact,
+        dxmt: CatalogArtifact,
+        dxvk: CatalogArtifact? = nil,
+        moltenvk: CatalogArtifact? = nil,
+        steamInstaller: CatalogArtifact? = nil
+    ) {
+        self.wine = wine
+        self.dxmt = dxmt
+        self.dxvk = dxvk
+        self.moltenvk = moltenvk
+        self.steamInstaller = steamInstaller
+    }
+}
+
+public struct RuntimeCatalog: Codable, Sendable, Equatable {
+    public let schemaVersion: Int
+    public let channel: String
+    public let updatedAt: String
+    public let components: RuntimeCatalogComponents
+
+    public init(
+        schemaVersion: Int = 1,
+        channel: String = "staging",
+        updatedAt: String,
+        components: RuntimeCatalogComponents
+    ) {
+        self.schemaVersion = schemaVersion
+        self.channel = channel
+        self.updatedAt = updatedAt
+        self.components = components
+    }
+
+    /// Built-in default catalog pointing directly to official upstream CDNs.
+    /// Used automatically when no custom CDN catalog URL is configured or if the remote catalog endpoint is offline.
+    public static let builtInDefault = RuntimeCatalog(
+        schemaVersion: 1,
+        channel: "staging",
+        updatedAt: "2026-12-17T00:00:00Z",
+        components: RuntimeCatalogComponents(
+            wine: CatalogArtifact(
+                version: "staging-11.23",
+                url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-staging-11.23-macos-x64.tar.xz")!,
+                archiveFormat: .tarXZ
+            ),
+            dxmt: CatalogArtifact(
+                version: "v0.81",
+                url: URL(string: "https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz")!,
+                archiveFormat: .tarGZ
+            ),
+            dxvk: CatalogArtifact(
+                version: "v1.10.3-20230507-repack",
+                url: URL(string: "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz")!,
+                archiveFormat: .tarGZ
+            ),
+            moltenvk: CatalogArtifact(
+                version: "v1.4.2",
+                url: URL(string: "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar")!,
+                archiveFormat: .tar
+            ),
+            steamInstaller: CatalogArtifact(
+                version: "latest",
+                url: URL(string: "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe")!,
+                mirrors: [
+                    URL(string: "https://steamcdn-a.akamaihd.net/client/installer/SteamSetup.exe")!
+                ],
+                archiveFormat: .exe
+            )
+        )
+    )
+}
+
+public enum CatalogSource: Sendable, Equatable {
+    case remoteCDN(URL)
+    case builtInFallback(reason: String)
+}
+
+public struct CatalogResolution: Sendable, Equatable {
+    public let catalog: RuntimeCatalog
+    public let source: CatalogSource
+
+    public init(catalog: RuntimeCatalog, source: CatalogSource) {
+        self.catalog = catalog
+        self.source = source
+    }
+}
+
+public struct RuntimeCatalogClient: Sendable {
+    public let catalogURL: URL?
+
+    public init(
+        catalogURL: URL? = nil,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
+        if let catalogURL {
+            self.catalogURL = catalogURL
+        } else if let raw = environment["ALLOYPLAY_CATALOG_URL"], !raw.isEmpty, let url = URL(string: raw) {
+            self.catalogURL = url
+        } else {
+            self.catalogURL = nil
+        }
+    }
+
+    /// Fetches the runtime catalog JSON from the configured CDN URL, falling back
+    /// transparently to the built-in upstream CDN catalog if none is set or unreachable.
+    public func resolveCatalog(timeout: TimeInterval = 15) async -> CatalogResolution {
+        guard let url = catalogURL else {
+            return CatalogResolution(
+                catalog: .builtInDefault,
+                source: .builtInFallback(reason: "Using default upstream CDN catalog")
+            )
+        }
+
+        do {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                return CatalogResolution(
+                    catalog: .builtInDefault,
+                    source: .builtInFallback(reason: "CDN returned HTTP \(http.statusCode)")
+                )
+            }
+
+            let catalog = try JSONDecoder().decode(RuntimeCatalog.self, from: data)
+            return CatalogResolution(catalog: catalog, source: .remoteCDN(url))
+        } catch {
+            return CatalogResolution(
+                catalog: .builtInDefault,
+                source: .builtInFallback(reason: "CDN fetch failed (\(error.localizedDescription))")
+            )
+        }
+    }
+}

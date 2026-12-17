@@ -17,37 +17,43 @@ Windows Game / Steam (.exe)
 - **No proprietary binaries in Git:** Never commit Apple `D3DMetal` binaries, `SteamSetup.exe`, Wine binaries, or game files.
 - All open-source runtimes are downloaded dynamically via `scripts/bootstrap_runtime.sh` into `~/Library/Application Support/AlloyPlay/`.
 
+## Runtime Delivery (Automatic In-App CDN Fetch)
+
+End users **never** run manual download scripts. On first launch:
+
+1. **AlloyPlay** fetches `catalog.json` from the configured CDN (`ALLOYPLAY_CATALOG_URL`, or falls back automatically to the built-in upstream CDN catalog in `cdn/catalog.json`).
+2. `RuntimeBootstrapper` compares installed versions in `~/Library/Application Support/AlloyPlay/runtime/manifest.json` against the CDN catalog and downloads only missing/updated components (Wine WoW64, DXMT, DXVK, MoltenVK) with live progress and optional SHA-256 verification.
+3. The default Wine prefix is initialized automatically with DXMT before entering Gaming Mode.
+
 ## Structure
 
 ```text
 AlloyPlay/
 ├── Package.swift
+├── cdn/
+│   └── catalog.json         # Hostable CDN manifest (Cloudflare R2 / jsDelivr / GitHub Releases)
 ├── Sources/
-│   ├── AlloyPlayCore/       # Runtime/prefix management, Process Runner, DXMT/DXVK/D3DMetal config, Steam .acf parser
-│   ├── AlloyPlayUI/         # SwiftUI Gaming Mode interface + GCController navigation (Milestone 3)
-│   └── AlloyPlayCLI/        # CLI tool (`alloyplay`) to verify and operate each stage
-├── Tests/
-│   └── AlloyPlayCoreTests/  # Unit tests for core orchestration logic
-└── scripts/
-    └── bootstrap_runtime.sh # Download & extract Wine (WoW64) + DXMT + DXVK + MoltenVK
+│   ├── AlloyPlayCore/       # CDN Catalog client, async RuntimeBootstrapper, PrefixManager, Process Runner, Steam .acf parser
+│   ├── AlloyPlayUI/         # SwiftUI First-Run auto-fetch progress + Gaming Mode shell + GCController
+│   ├── AlloyPlayApp/        # Native macOS desktop app entry point
+│   └── AlloyPlayCLI/        # CLI tool (`alloyplay`) sharing the exact same CDN auto-bootstrapper
+└── Tests/
+    └── AlloyPlayCoreTests/  # Unit tests for core orchestration & CDN catalog logic
 ```
 
 ## Quick Start (Milestone 1 — Local Staging)
 
 ```bash
-# 1. Build AlloyPlayCore, AlloyPlayUI, AlloyPlayCLI and run unit tests
+# 1. Build AlloyPlayCore, AlloyPlayUI, AlloyPlayApp, AlloyPlayCLI and run unit tests
 ./scripts/build_local.sh --test
 
-# 2. Download Wine WoW64 + DXMT + DXVK + MoltenVK into ~/Library/Application Support/AlloyPlay/runtime
-./scripts/bootstrap_runtime.sh
+# 2. Launch the desktop app (automatically fetches runtime from CDN on first launch)
+./.build/local/AlloyPlayApp
 
-# 3. Check host prerequisites (Rosetta 2, runtime, prefix)
+# Or operate via CLI (auto-fetches from CDN if missing):
+./.build/local/alloyplay catalog
+./.build/local/alloyplay bootstrap
 ./.build/local/alloyplay doctor
-
-# 4. Initialize default Wine prefix and install DXMT overrides
-./.build/local/alloyplay prefix init
-
-# 5. Verify running a Windows command via Wine + Metal backend
 ./.build/local/alloyplay run -- cmd /c ver
 ```
 

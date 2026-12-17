@@ -81,7 +81,23 @@ swiftc \
   -o "$OUT_DIR/alloyplay" \
   "${CLI_SOURCES[@]}"
 
+# 4. Compile AlloyPlayApp desktop executable
+APP_SOURCES=("$ROOT_DIR"/Sources/AlloyPlayApp/*.swift)
+swiftc \
+  -swift-version 6 \
+  -target "$TARGET_TRIPLE" \
+  -sdk "$SDK_PATH" \
+  -parse-as-library \
+  -I "$OUT_DIR" \
+  -L "$OUT_DIR" \
+  -lAlloyPlayCore \
+  -lAlloyPlayUI \
+  -Xlinker -rpath -Xlinker "$OUT_DIR" \
+  -o "$OUT_DIR/AlloyPlayApp" \
+  "${APP_SOURCES[@]}"
+
 echo "[done] Built CLI: $OUT_DIR/alloyplay"
+echo "[done] Built App: $OUT_DIR/AlloyPlayApp"
 
 if [[ "$RUN_TESTS" -eq 1 ]]; then
   echo "[test] Running standalone core test harness..."

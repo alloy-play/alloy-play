@@ -77,7 +77,7 @@ public struct EnvironmentDoctor: Sendable {
             checks.append(DoctorCheck(
                 name: "Wine Runtime",
                 passed: false,
-                detail: "Not bootstrapped — run `./scripts/bootstrap_runtime.sh`"
+                detail: "Not yet fetched — launches automatically in AlloyPlayApp or via `alloyplay bootstrap`"
             ))
         }
 

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "channel": "staging",
+  "updatedAt": "2026-12-17T00:00:00Z",
+  "components": {
+    "wine": {
+      "version": "staging-11.23",
+      "url": "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-staging-11.23-macos-x64.tar.xz",
+      "mirrors": [],
+      "archiveFormat": "tar.xz"
+    },
+    "dxmt": {
+      "version": "v0.81",
+      "url": "https://github.com/3Shain/dxmt/releases/download/v0.81/dxmt-v0.81.tar.gz",
+      "mirrors": [],
+      "archiveFormat": "tar.gz"
+    },
+    "dxvk": {
+      "version": "v1.10.3-20230507-repack",
+      "url": "https://github.com/Gcenx/DXVK-macOS/releases/download/v1.10.3-20230507-repack/dxvk-macOS-async-v1.10.3-20230507-repack.tar.gz",
+      "mirrors": [],
+      "archiveFormat": "tar.gz"
+    },
+    "moltenvk": {
+      "version": "v1.4.2",
+      "url": "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
+      "mirrors": [],
+      "archiveFormat": "tar"
+    },
+    "steamInstaller": {
+      "version": "latest",
+      "url": "https://cdn.fastly.steamstatic.com/client/installer/SteamSetup.exe",
+      "mirrors": [
+        "https://steamcdn-a.akamaihd.net/client/installer/SteamSetup.exe"
+      ],
+      "archiveFormat": "exe"
+    }
+  }
+}
