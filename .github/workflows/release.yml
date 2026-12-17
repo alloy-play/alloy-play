@@ -54,10 +54,12 @@ jobs:
 
             ### Install
             1. Download **`AlloyPlay-arm64.dmg`** below and drag **AlloyPlay.app** into **`/Applications`**.
-            2. Because this open-source build is ad-hoc signed (no Apple Developer ID notarization yet), run once in Terminal before opening:
-               ```bash
-               xattr -cr /Applications/AlloyPlay.app
-               ```
+            2. **First launch (macOS Gatekeeper):** Because this open-source build is ad-hoc signed (no paid Apple Developer notarization yet), macOS will show *"Apple could not verify AlloyPlay.app"*. Allow it once using either method:
+               - **No Terminal:** Click **Done** → **System Settings → Privacy & Security** → scroll down → **Open Anyway**.
+               - **Terminal:**
+                 ```bash
+                 xattr -cr /Applications/AlloyPlay.app
+                 ```
             3. Launch **AlloyPlay** — on first run it automatically fetches Wine WoW64, DXMT, DXVK, MoltenVK, and official Steam from CDN (`cdn/catalog.json`).
 
             > **Requirements:** Apple Silicon Mac (M1/M2/M3/M4), macOS 14.0+, and Rosetta 2 (`softwareupdate --install-rosetta`).

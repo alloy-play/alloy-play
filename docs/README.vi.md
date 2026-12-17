@@ -83,10 +83,12 @@ Game Windows / Steam Client (.exe)
 
 1. Tải bộ cài mới nhất: **[AlloyPlay-arm64.dmg](https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg)**
 2. Mở file DMG và kéo **AlloyPlay.app** vào thư mục **`/Applications`**.
-3. Vì bản mã nguồn mở ký ad-hoc (chưa công chứng Apple Developer ID), chạy 1 lệnh duy nhất trong Terminal trước khi mở lần đầu:
-   ```bash
-   xattr -cr /Applications/AlloyPlay.app
-   ```
+3. **Lần mở đầu tiên (macOS Gatekeeper):** Vì bản mã nguồn mở ký ad-hoc (chưa mua chứng chỉ Apple Developer ID), macOS sẽ hiện cảnh báo *"Apple could not verify AlloyPlay.app is free of malware"*. Chỉ cần cho phép **1 lần duy nhất** bằng 1 trong 2 cách:
+   - **Không cần Terminal (Cài đặt hệ thống):** Bấm **Done** *(đừng bấm Move to Trash)* → mở **System Settings → Privacy & Security** → kéo xuống dưới cùng → bấm **Open Anyway**.
+   - **Qua Terminal (1 lệnh):**
+     ```bash
+     xattr -cr /Applications/AlloyPlay.app
+     ```
 4. Mở **AlloyPlay** — ứng dụng sẽ tự tải Wine WoW64, DXMT, DXVK, MoltenVK và Steam từ CDN ở lần chạy đầu tiên.
 
 ### Cách 2: Tự build từ mã nguồn

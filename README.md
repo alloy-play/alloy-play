@@ -106,10 +106,12 @@ Windows Game / Steam Client (.exe)
 
 1. Download the latest installer: **[AlloyPlay-arm64.dmg](https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg)**
 2. Open the DMG and drag **AlloyPlay.app** into **`/Applications`**.
-3. Since this open-source build is ad-hoc signed, clear the macOS quarantine attribute once in Terminal before opening:
-   ```bash
-   xattr -cr /Applications/AlloyPlay.app
-   ```
+3. **First launch (macOS Gatekeeper):** Because this open-source build is ad-hoc signed (not yet notarized with a paid Apple Developer ID), macOS will show *"Apple could not verify AlloyPlay.app is free of malware"*. Allow it once using **either** method:
+   - **No Terminal (System Settings):** Click **Done** (do not click *Move to Trash*) → open **System Settings → Privacy & Security** → scroll to the bottom → click **Open Anyway**.
+   - **Terminal (1 command):**
+     ```bash
+     xattr -cr /Applications/AlloyPlay.app
+     ```
 4. Launch **AlloyPlay** — it automatically fetches Wine WoW64, DXMT, DXVK, MoltenVK, and official Windows Steam from CDN on first run, and checks GitHub Releases automatically for future updates.
 
 ### Option B: Build from Source

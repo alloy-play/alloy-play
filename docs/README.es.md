@@ -83,10 +83,12 @@ Juego de Windows / Cliente Steam (.exe)
 
 1. Descarga el último instalador: **[AlloyPlay-arm64.dmg](https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg)**
 2. Abre el DMG y arrastra **AlloyPlay.app** a **`/Applications`**.
-3. Como esta compilación open-source usa firma ad-hoc (aún sin notarización de Apple), ejecuta una vez en Terminal antes de abrirla:
-   ```bash
-   xattr -cr /Applications/AlloyPlay.app
-   ```
+3. **Primer inicio (macOS Gatekeeper):** Como esta compilación open-source usa firma ad-hoc (aún sin notarización de pago de Apple Developer), macOS mostrará *"Apple could not verify AlloyPlay.app..."*. Permítelo una sola vez con **cualquiera** de estos métodos:
+   - **Sin Terminal (Ajustes del Sistema):** Pulsa **Done / Aceptar** (no pulses *Trasladar a la papelera*) → abre **Ajustes del Sistema → Privacidad y seguridad** → baja hasta el final → pulsa **Abrir igualmente (Open Anyway)**.
+   - **Terminal (1 comando):**
+     ```bash
+     xattr -cr /Applications/AlloyPlay.app
+     ```
 4. Abre **AlloyPlay** — descargará automáticamente el entorno Wine/DXMT/MoltenVK y Steam desde los CDNs oficiales.
 
 ### Opción B: Compilar desde el código fuente

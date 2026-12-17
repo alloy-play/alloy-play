@@ -83,10 +83,12 @@ Windows 遊戲 / Steam 用戶端 (.exe)
 
 1. 下載最新安裝檔：**[AlloyPlay-arm64.dmg](https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg)**
 2. 開啟 DMG 並將 **AlloyPlay.app** 拖曳至 **`/Applications`**。
-3. 由於開源版本採用 ad-hoc 簽章（尚未經 Apple 公證），首次開啟前請在終端機執行一次：
-   ```bash
-   xattr -cr /Applications/AlloyPlay.app
-   ```
+3. **首次開啟（macOS Gatekeeper 提示）：** 由於開源版本採用 ad-hoc 簽章（尚未經過 Apple Developer ID 公證），macOS 會顯示 *"Apple could not verify AlloyPlay.app..."*。只需任選以下方式允許一次即可永久正常開啟：
+   - **免用終端機（系統設定）：** 點擊 **完成 (Done)**（勿點移至垃圾桶）→ 開啟 **系統設定 → 隱私權與安全性 (Privacy & Security)** → 捲動至最下方 → 點擊 **強制打開 (Open Anyway)**。
+   - **終端機一行指令：**
+     ```bash
+     xattr -cr /Applications/AlloyPlay.app
+     ```
 4. 啟動 **AlloyPlay** — 首次執行將自動由上游 CDN 下載執行環境與 Steam。
 
 ### 方式二：從原始碼建置
