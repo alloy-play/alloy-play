@@ -317,12 +317,14 @@ public final class AlloyPlayAppModel: ObservableObject {
 public struct GamingModeRootView: View {
     @StateObject private var model: AlloyPlayAppModel
     @FocusState private var isRootFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     public init(model: AlloyPlayAppModel = AlloyPlayAppModel()) {
         _model = StateObject(wrappedValue: model)
     }
 
     private var s: AlloyPlayStrings { AlloyPlayStrings(model.settings.language) }
+    private var p: AlloyPlayPalette { AlloyPlayPalette(colorScheme) }
 
     public var body: some View {
         Group {
@@ -336,7 +338,8 @@ public struct GamingModeRootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LiquidGlassBackdrop())
+        .background(LiquidGlassBackdrop(appearance: model.settings.appearance))
+        .background(WindowTransparencyConfigurator(appearance: model.settings.appearance))
         .applyAppAppearance(model.settings.appearance)
         .focusable()
         .focused($isRootFocused)
@@ -386,24 +389,25 @@ public struct GamingModeRootView: View {
             Text("ALLOYPLAY")
                 .font(.system(size: 38, weight: .bold, design: .rounded))
                 .tracking(4)
+                .foregroundStyle(p.primaryText)
 
             Text(s.t(.preparingRuntime))
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(p.secondaryText)
 
             ProgressView(value: progress.fractionCompleted, total: 1.0)
                 .progressViewStyle(.linear)
-                .tint(.cyan)
+                .tint(p.accent)
                 .frame(maxWidth: 420)
 
             Text(progress.message)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(p.secondaryText)
 
             if let downloaded = progress.bytesDownloaded {
                 Text(formatBytes(downloaded, total: progress.totalBytes))
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(p.tertiaryText)
             }
         }
         .padding(36)
@@ -421,55 +425,63 @@ public struct GamingModeRootView: View {
 
             Spacer()
 
-            // Single centered Liquid Glass storefront card: Steam
+            // Single centered transparent Liquid Glass storefront card: Steam
             VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     ZStack {
                         Circle()
-                            .fill((model.isSteamRunning ? Color.green : Color.cyan).opacity(0.18))
+                            .fill((model.isSteamRunning ? p.positive : p.accent).opacity(p.isDark ? 0.16 : 0.14))
                             .frame(width: 74, height: 74)
+                            .overlay(
+                                Circle().strokeBorder(
+                                    (model.isSteamRunning ? p.positive : p.accent).opacity(0.35),
+                                    lineWidth: 1
+                                )
+                            )
                         Image(systemName: model.isSteamRunning ? "checkmark.circle.fill" : "play.tv.fill")
                             .font(.system(size: 32, weight: .semibold))
-                            .foregroundStyle(model.isSteamRunning ? .green : .cyan)
+                            .foregroundStyle(model.isSteamRunning ? p.positive : p.accent)
                     }
 
                     HStack(spacing: 10) {
                         Text(s.t(.steamGamingMode))
                             .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .foregroundStyle(p.primaryText)
 
                         if model.isSteamRunning {
                             HStack(spacing: 5) {
                                 Circle()
-                                    .fill(Color.green)
+                                    .fill(p.positive)
                                     .frame(width: 7, height: 7)
                                 Text(s.t(.running))
                                     .font(.caption.weight(.bold))
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
-                            .background(Color.green.opacity(0.2), in: Capsule())
-                            .foregroundStyle(.green)
+                            .background(p.positive.opacity(p.isDark ? 0.20 : 0.15), in: Capsule())
+                            .overlay(Capsule().strokeBorder(p.positive.opacity(0.38), lineWidth: 0.7))
+                            .foregroundStyle(p.positive)
                         }
                     }
 
                     Text(steamInstalled ? s.t(.steamSubtitleInstalled) : s.t(.steamSubtitleNotInstalled))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(p.secondaryText)
                         .multilineTextAlignment(.center)
                 }
 
                 // Active global configuration summary pills
                 HStack(spacing: 8) {
-                    statusPill(model.settings.defaultBackend.rawValue.uppercased(), color: .cyan)
+                    statusPill(model.settings.defaultBackend.rawValue.uppercased(), color: p.accent)
                     if model.settings.fpsCap != .unlimited {
-                        statusPill("\(s.t(.fpsCapBadge)) \(model.settings.fpsCap.rawValue) FPS", color: .blue)
+                        statusPill("\(s.t(.fpsCapBadge)) \(model.settings.fpsCap.rawValue) FPS", color: p.info)
                     }
                     statusPill(
                         model.settings.autoSyncSteamLaunchOptions ? s.t(.autoCompatOn) : s.t(.autoCompatOff),
-                        color: model.settings.autoSyncSteamLaunchOptions ? .green : .secondary
+                        color: model.settings.autoSyncSteamLaunchOptions ? p.positive : p.secondaryText
                     )
                     if model.settings.effectiveMetalHUD {
-                        statusPill(s.t(.metalFPSHUDOn), color: .green)
+                        statusPill(s.t(.metalFPSHUDOn), color: p.positive)
                     }
                 }
 
@@ -477,15 +489,15 @@ public struct GamingModeRootView: View {
                     VStack(spacing: 6) {
                         ProgressView(value: installProgress.fractionCompleted, total: 1.0)
                             .progressViewStyle(.linear)
-                            .tint(.cyan)
+                            .tint(p.accent)
                         Text(installProgress.message)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(p.secondaryText)
                     }
                     .frame(maxWidth: 380)
                 }
 
-                // Primary action button: Start Steam when idle, Running + Stop Steam when active
+                // Primary transparent glass action button: Start Steam when idle, Stop Steam when active
                 if model.isSteamRunning {
                     Button {
                         model.stopSteam()
@@ -500,11 +512,11 @@ public struct GamingModeRootView: View {
                             Text(s.t(.stopSteam))
                                 .font(.headline.weight(.bold))
                         }
-                        .frame(minWidth: 230)
-                        .padding(.vertical, 10)
+                        .foregroundStyle(p.danger)
+                        .frame(minWidth: 220)
+                        .padding(.vertical, 6)
                     }
-                    .liquidGlassProminentButtonStyle(tint: .red)
-                    .controlSize(.large)
+                    .liquidGlassProminentButtonStyle(tint: p.danger)
                     .disabled(model.isStoppingSteam)
                 } else {
                     Button {
@@ -515,11 +527,11 @@ public struct GamingModeRootView: View {
                             Text(s.t(.startSteam))
                                 .font(.headline.weight(.bold))
                         }
-                        .frame(minWidth: 230)
-                        .padding(.vertical, 10)
+                        .foregroundStyle(p.accent)
+                        .frame(minWidth: 220)
+                        .padding(.vertical, 6)
                     }
-                    .liquidGlassProminentButtonStyle(tint: .cyan)
-                    .controlSize(.large)
+                    .liquidGlassProminentButtonStyle(tint: p.accent)
                     .disabled(model.steamInstallProgress != nil)
                 }
             }
@@ -530,8 +542,8 @@ public struct GamingModeRootView: View {
 
             if let banner = model.statusBanner {
                 Text(banner)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(p.secondaryText)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .frame(maxWidth: 520)
@@ -540,15 +552,15 @@ public struct GamingModeRootView: View {
 
             Spacer()
 
-            // Bottom controller legend (floating Liquid Glass bar)
+            // Bottom controller legend (transparent floating Liquid Glass bar)
             HStack(spacing: 18) {
                 gamepadPrompt("A", model.isSteamRunning ? s.t(.promptStopSteam) : s.t(.promptStartSteam))
                 gamepadPrompt("X", s.t(.promptSettings))
                 gamepadPrompt("RB", s.t(.promptDebugHUD))
                 Spacer()
                 Text("HUD: \(s.cornerName(model.settings.hudCorner))")
-                    .font(.caption2.monospaced())
-                    .foregroundStyle(.secondary)
+                    .font(.caption2.monospaced().weight(.medium))
+                    .foregroundStyle(p.secondaryText)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 9)
@@ -564,27 +576,29 @@ public struct GamingModeRootView: View {
             HStack(spacing: 8) {
                 Image(systemName: "gamecontroller.fill")
                     .font(.title3)
-                    .foregroundStyle(.cyan)
+                    .foregroundStyle(p.accent)
                 Text("ALLOYPLAY")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .tracking(2.2)
+                    .foregroundStyle(p.primaryText)
             }
             .fixedSize()
 
             LiquidGlassGroup(spacing: 8) {
                 Text("Wine \(result.manifest.wineVersion)")
-                    .font(.caption.monospaced())
+                    .font(.caption.monospaced().weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .liquidGlassCapsule()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(p.secondaryText)
 
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(model.gamepadNavigator.connectedControllerNames.isEmpty ? Color.secondary : Color.green)
+                        .fill(model.gamepadNavigator.connectedControllerNames.isEmpty ? p.tertiaryText : p.positive)
                         .frame(width: 7, height: 7)
                     Text(model.gamepadNavigator.connectedControllerNames.first ?? s.t(.noGamepad))
-                        .font(.caption)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(p.primaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -617,9 +631,12 @@ public struct GamingModeRootView: View {
                         Text(model.settings.language.shortCode)
                             .font(.caption.monospaced().weight(.semibold))
                     }
+                    .foregroundStyle(p.primaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .liquidGlassCapsule(interactive: true)
                 }
-                .menuStyle(.button)
-                .liquidGlassSecondaryButtonStyle()
+                .menuStyle(.borderlessButton)
                 .fixedSize()
 
                 // Dark / Light Mode quick toggle
@@ -628,6 +645,7 @@ public struct GamingModeRootView: View {
                 } label: {
                     Image(systemName: model.settings.appearance == .light ? "sun.max.fill" : "moon.stars.fill")
                         .font(.caption.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
                 }
                 .liquidGlassSecondaryButtonStyle()
 
@@ -638,11 +656,11 @@ public struct GamingModeRootView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "gauge.with.dots.needle.67percent")
                         Text(debugToggleLabel)
-                            .font(.caption.monospaced())
+                            .font(.caption.monospaced().weight(.semibold))
                     }
+                    .foregroundStyle(model.settings.debugMode ? p.positive : p.primaryText)
                 }
-                .liquidGlassSecondaryButtonStyle(tint: model.settings.debugMode ? .green : nil)
-                .foregroundStyle(model.settings.debugMode ? .green : .primary)
+                .liquidGlassSecondaryButtonStyle(tint: model.settings.debugMode ? p.positive : nil)
 
                 // Global Game Settings button
                 Button {
@@ -650,6 +668,7 @@ public struct GamingModeRootView: View {
                 } label: {
                     Label(s.t(.gameSettings), systemImage: "slider.horizontal.3")
                         .font(.caption.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
                 }
                 .liquidGlassSecondaryButtonStyle()
             }
@@ -668,10 +687,11 @@ public struct GamingModeRootView: View {
 
     private func statusPill(_ text: String, color: Color) -> some View {
         Text(text)
-            .font(.caption2.monospaced().weight(.semibold))
+            .font(.caption2.monospaced().weight(.bold))
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
-            .background(color.opacity(0.18), in: Capsule())
+            .background(color.opacity(p.isDark ? 0.16 : 0.13), in: Capsule())
+            .overlay(Capsule().strokeBorder(color.opacity(0.35), lineWidth: 0.7))
             .foregroundStyle(color)
     }
 
@@ -679,12 +699,14 @@ public struct GamingModeRootView: View {
         HStack(spacing: 6) {
             Text(glyph)
                 .font(.system(size: 10, weight: .bold, design: .rounded))
+                .foregroundStyle(p.primaryText)
                 .frame(minWidth: 20, minHeight: 20)
                 .padding(.horizontal, 4)
-                .background(.primary.opacity(0.14), in: Capsule())
+                .background(p.subtleFill, in: Capsule())
+                .overlay(Capsule().strokeBorder(p.hairlineBorder, lineWidth: 0.6))
             Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(p.secondaryText)
         }
     }
 
@@ -692,15 +714,20 @@ public struct GamingModeRootView: View {
         VStack(spacing: 16) {
             Text(s.t(.setupInterrupted))
                 .font(.title2.bold())
+                .foregroundStyle(p.primaryText)
             Text(message)
                 .font(.callout)
-                .foregroundStyle(.red)
+                .foregroundStyle(p.danger)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 480)
-            Button(s.t(.retryCDNFetch)) {
+            Button {
                 Task { await model.ensureRuntimeReady(force: false) }
+            } label: {
+                Text(s.t(.retryCDNFetch))
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(p.accent)
             }
-            .liquidGlassProminentButtonStyle(tint: .cyan)
+            .liquidGlassProminentButtonStyle(tint: p.accent)
         }
         .padding(36)
         .liquidGlassSurface(cornerRadius: 24)
@@ -763,8 +790,10 @@ private struct GlobalGameSettingsSheet: View {
     let onDismiss: () -> Void
 
     @StateObject private var draft: GlobalSettingsDraft
+    @Environment(\.colorScheme) private var colorScheme
 
     private var s: AlloyPlayStrings { AlloyPlayStrings(draft.language) }
+    private var p: AlloyPlayPalette { AlloyPlayPalette(colorScheme) }
 
     init(
         settings: AlloyPlaySettings,
@@ -791,21 +820,29 @@ private struct GlobalGameSettingsSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.t(.gameSettings))
                             .font(.title3.bold())
+                            .foregroundStyle(p.primaryText)
                         Text(s.t(.gameSettingsSubtitle))
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(p.secondaryText)
                     }
                     Spacer()
-                    Button(s.t(.close)) { onDismiss() }
-                        .liquidGlassSecondaryButtonStyle()
+                    Button {
+                        onDismiss()
+                    } label: {
+                        Text(s.t(.close))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
+                    }
+                    .liquidGlassSecondaryButtonStyle()
                 }
 
-                Divider()
+                Divider().overlay(p.hairlineBorder)
 
                 // Graphics Backend
                 VStack(alignment: .leading, spacing: 8) {
                     Text(s.t(.graphicsBackend))
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
 
                     Picker("", selection: $draft.defaultBackend) {
                         Text("DXMT").tag(GraphicsBackend.dxmt)
@@ -819,7 +856,7 @@ private struct GlobalGameSettingsSheet: View {
 
                     Text(backendDescription(draft.defaultBackend))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(p.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
@@ -827,6 +864,7 @@ private struct GlobalGameSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(s.t(.fpsCapTitle))
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
 
                     Picker("", selection: $draft.fpsCap) {
                         Text(s.t(.fpsUnlimited)).tag(FPSCap.unlimited)
@@ -844,6 +882,7 @@ private struct GlobalGameSettingsSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(s.t(.appearanceTitle))
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
                         Picker("", selection: $draft.appearance) {
                             Text(s.t(.themeDark)).tag(AppAppearance.dark)
                             Text(s.t(.themeLight)).tag(AppAppearance.light)
@@ -856,6 +895,7 @@ private struct GlobalGameSettingsSheet: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(s.t(.languageTitle))
                             .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
                         Picker("", selection: $draft.language) {
                             ForEach(AppLanguage.allCases, id: \.self) { lang in
                                 Text(lang.nativeDisplayName).tag(lang)
@@ -876,7 +916,7 @@ private struct GlobalGameSettingsSheet: View {
                         isOn: $draft.autoSyncSteamLaunchOptions
                     )
 
-                    Divider()
+                    Divider().overlay(p.hairlineBorder)
 
                     settingToggleRow(
                         title: s.t(.debugHUDTitle),
@@ -884,7 +924,7 @@ private struct GlobalGameSettingsSheet: View {
                         isOn: $draft.debugMode
                     )
 
-                    Divider()
+                    Divider().overlay(p.hairlineBorder)
 
                     settingToggleRow(
                         title: s.t(.alwaysMetalHUDTitle),
@@ -899,6 +939,7 @@ private struct GlobalGameSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(s.t(.hudCornerTitle))
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
 
                     Picker("", selection: $draft.hudCorner) {
                         ForEach(HUDCorner.allCases, id: \.self) { corner in
@@ -910,33 +951,47 @@ private struct GlobalGameSettingsSheet: View {
                     .frame(maxWidth: .infinity)
                 }
 
-                Divider()
+                Divider().overlay(p.hairlineBorder)
 
                 // Footer actions
                 HStack(spacing: 10) {
-                    Button(s.t(.installRedist)) {
+                    Button {
                         onInstallRedist()
+                    } label: {
+                        Text(s.t(.installRedist))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
                     }
                     .liquidGlassSecondaryButtonStyle()
 
                     if isSteamRunning {
-                        Button(s.t(.stopWine)) {
+                        Button {
                             onStopWine()
+                        } label: {
+                            Text(s.t(.stopWine))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(p.danger)
                         }
-                        .liquidGlassSecondaryButtonStyle(tint: .red)
+                        .liquidGlassSecondaryButtonStyle(tint: p.danger)
                     }
 
                     Spacer()
 
-                    Button(s.t(.saveSettings)) {
+                    Button {
                         onSave(draft.toSettings())
+                    } label: {
+                        Text(s.t(.saveSettings))
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(p.accent)
                     }
-                    .liquidGlassProminentButtonStyle(tint: .cyan)
+                    .liquidGlassProminentButtonStyle(tint: p.accent)
                 }
             }
             .padding(24)
         }
         .frame(width: 550, height: 610)
+        .background(LiquidGlassBackdrop(appearance: draft.appearance))
+        .background(WindowTransparencyConfigurator(appearance: draft.appearance))
         .applyAppAppearance(draft.appearance)
     }
 
@@ -945,9 +1000,10 @@ private struct GlobalGameSettingsSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.medium))
+                    .foregroundStyle(p.primaryText)
                 Text(subtitle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(p.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
