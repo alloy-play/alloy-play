@@ -278,12 +278,26 @@ public struct SteamManager: Sendable {
         )
 
         if let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
-            _ = try? runner.runWine(
-                prefixName: prefixName,
-                arguments: ["reg", "delete", #"HKCU\Software\Wine\DllOverrides"#, "/f"],
-                options: regOptions,
-                captureOutput: true
-            )
+            // Only remove stale graphics-layer overrides; preserve game redist overrides (e.g. d3dcompiler_43).
+            for dll in ["d3d10core", "d3d11", "dxgi", "winemetal", "d3d9"] {
+                _ = try? runner.runWine(
+                    prefixName: prefixName,
+                    arguments: ["reg", "delete", #"HKCU\Software\Wine\DllOverrides"#, "/v", dll, "/f"],
+                    options: regOptions,
+                    captureOutput: true
+                )
+            }
+            // Disable Steam's in-game overlay DLLs: gameoverlayrenderer calls
+            // ID3D11DeviceContext1::SwapDeviceContextState, which stalls/crashes
+            // DX11 games under DXMT on macOS.
+            for overlayDll in ["gameoverlayrenderer", "gameoverlayrenderer64"] {
+                _ = try? runner.runWine(
+                    prefixName: prefixName,
+                    arguments: ["reg", "add", #"HKCU\Software\Wine\DllOverrides"#, "/v", overlayDll, "/t", "REG_SZ", "/d", "", "/f"],
+                    options: regOptions,
+                    captureOutput: true
+                )
+            }
             for app in ["steamwebhelper.exe", "steam.exe"] {
                 _ = try? runner.runWine(
                     prefixName: prefixName,
