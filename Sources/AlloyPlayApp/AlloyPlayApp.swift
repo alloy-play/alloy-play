@@ -4,6 +4,9 @@ import AlloyPlayUI
 
 final class AlloyPlayAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let icon = AlloyPlayBranding.loadAppIconImage() {
+            NSApp.applicationIconImage = icon
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
     }

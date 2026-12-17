@@ -395,3 +395,85 @@ struct LiquidGlassGroup<Content: View>: View {
         }
     }
 }
+
+/// Shared logo & app icon loader that works both inside a packaged `.app` bundle
+/// (`Contents/Resources/`) and when launched directly from a local build directory.
+public enum AlloyPlayBranding {
+    private static func findResource(named name: String, ext: String) -> URL? {
+        if let url = Bundle.main.url(forResource: name, withExtension: ext) {
+            return url
+        }
+        let fm = FileManager.default
+        if let execURL = Bundle.main.executableURL {
+            var dir = execURL.deletingLastPathComponent()
+            for _ in 0..<5 {
+                let candidate = dir
+                    .appendingPathComponent("Assets", isDirectory: true)
+                    .appendingPathComponent("\(name).\(ext)")
+                if fm.fileExists(atPath: candidate.path) {
+                    return candidate
+                }
+                dir.deleteLastPathComponent()
+            }
+        }
+        let cwdCandidate = URL(fileURLWithPath: fm.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent("Assets", isDirectory: true)
+            .appendingPathComponent("\(name).\(ext)")
+        if fm.fileExists(atPath: cwdCandidate.path) {
+            return cwdCandidate
+        }
+        return nil
+    }
+
+    public static func loadLogoImage() -> NSImage? {
+        if let url = findResource(named: "AlloyPlayLogo", ext: "png"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return nil
+    }
+
+    public static func loadAppIconImage() -> NSImage? {
+        if let url = findResource(named: "AppIcon", ext: "icns"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        if let url = findResource(named: "AppIcon", ext: "png"),
+           let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return loadLogoImage()
+    }
+}
+
+/// Crisp brand mark view that renders AlloyPlay's adaptive dark/light logo icon.
+public struct AlloyPlayLogoView: View {
+    public let size: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(size: CGFloat = 26) {
+        self.size = size
+    }
+
+    public var body: some View {
+        let p = AlloyPlayPalette(colorScheme)
+        if let nsImage = AlloyPlayBranding.loadLogoImage() {
+            Image(nsImage: nsImage)
+                .resizable()
+                .interpolation(.high)
+                .antialiased(true)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+                .shadow(
+                    color: p.isDark ? Color.black.opacity(0.35) : Color.black.opacity(0.16),
+                    radius: size > 40 ? 8 : 2,
+                    y: size > 40 ? 4 : 1
+                )
+        } else {
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: size * 0.78, weight: .semibold))
+                .foregroundStyle(p.accent)
+                .frame(width: size, height: size)
+        }
+    }
+}

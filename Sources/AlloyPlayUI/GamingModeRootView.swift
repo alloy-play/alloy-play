@@ -386,6 +386,8 @@ public struct GamingModeRootView: View {
 
     private func firstRunProgressView(_ progress: BootstrapProgress) -> some View {
         VStack(spacing: 20) {
+            AlloyPlayLogoView(size: 72)
+
             Text("ALLOYPLAY")
                 .font(.system(size: 38, weight: .bold, design: .rounded))
                 .tracking(4)
@@ -574,9 +576,7 @@ public struct GamingModeRootView: View {
     private func topToolbar(_ result: BootstrapResult) -> some View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.title3)
-                    .foregroundStyle(p.accent)
+                AlloyPlayLogoView(size: 26)
                 Text("ALLOYPLAY")
                     .font(.system(size: 18, weight: .bold, design: .rounded))
                     .tracking(2.2)

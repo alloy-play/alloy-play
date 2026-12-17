@@ -99,10 +99,16 @@ swiftc \
 
 APP_BUNDLE="$OUT_DIR/AlloyPlay.app"
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Frameworks" "$APP_BUNDLE/Contents/Resources"
 cp "$OUT_DIR/AlloyPlayApp" "$APP_BUNDLE/Contents/MacOS/AlloyPlayApp"
 cp "$OUT_DIR/libAlloyPlayCore.dylib" "$APP_BUNDLE/Contents/Frameworks/"
 cp "$OUT_DIR/libAlloyPlayUI.dylib" "$APP_BUNDLE/Contents/Frameworks/"
+if [[ -f "$ROOT_DIR/Assets/AppIcon.icns" ]]; then
+  cp "$ROOT_DIR/Assets/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+fi
+if [[ -f "$ROOT_DIR/Assets/AlloyPlayLogo.png" ]]; then
+  cp "$ROOT_DIR/Assets/AlloyPlayLogo.png" "$APP_BUNDLE/Contents/Resources/AlloyPlayLogo.png"
+fi
 cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -112,6 +118,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>AlloyPlayApp</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>dev.alloyplay.app</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -133,6 +141,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
 </dict>
 </plist>
 PLIST
+codesign --force --deep --sign - "$APP_BUNDLE" >/dev/null 2>&1 || true
+touch "$APP_BUNDLE"
 
 echo "[done] Built CLI: $OUT_DIR/alloyplay"
 echo "[done] Built App: $APP_BUNDLE"
