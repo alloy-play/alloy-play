@@ -12,17 +12,37 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     public var hudCorner: HUDCorner
     public var defaultBackend: GraphicsBackend
     public var autoSyncSteamLaunchOptions: Bool
+    public var enableMetalHUD: Bool
 
     public init(
         debugMode: Bool = false,
         hudCorner: HUDCorner = .topRight,
         defaultBackend: GraphicsBackend = .dxmt,
-        autoSyncSteamLaunchOptions: Bool = true
+        autoSyncSteamLaunchOptions: Bool = true,
+        enableMetalHUD: Bool = false
     ) {
         self.debugMode = debugMode
         self.hudCorner = hudCorner
         self.defaultBackend = defaultBackend
         self.autoSyncSteamLaunchOptions = autoSyncSteamLaunchOptions
+        self.enableMetalHUD = enableMetalHUD
+    }
+
+    public var effectiveMetalHUD: Bool {
+        debugMode || enableMetalHUD
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.debugMode = try c.decodeIfPresent(Bool.self, forKey: .debugMode) ?? false
+        self.hudCorner = try c.decodeIfPresent(HUDCorner.self, forKey: .hudCorner) ?? .topRight
+        self.defaultBackend = try c.decodeIfPresent(GraphicsBackend.self, forKey: .defaultBackend) ?? .dxmt
+        self.autoSyncSteamLaunchOptions = try c.decodeIfPresent(Bool.self, forKey: .autoSyncSteamLaunchOptions) ?? true
+        self.enableMetalHUD = try c.decodeIfPresent(Bool.self, forKey: .enableMetalHUD) ?? false
     }
 
     public static func environmentRequestsDebugMode(

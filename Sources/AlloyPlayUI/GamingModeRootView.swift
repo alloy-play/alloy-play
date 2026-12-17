@@ -16,15 +16,13 @@ public final class AlloyPlayAppModel: ObservableObject {
     )
     @Published public var steamStatus: SteamStatus?
     @Published public var steamInstallProgress: SteamInstallProgress?
-    @Published public var library: [SteamLibraryGame] = []
-    @Published public var selectedGameIndex: Int = 0
-    @Published public var profiles: [Int: GameLaunchProfile] = [:]
     @Published public var settings: AlloyPlaySettings
     @Published public var statusBanner: String?
     @Published public var isSteamRunning: Bool = false
-    @Published public var settingsSheetGame: SteamLibraryGame?
+    @Published public var showingGlobalSettings: Bool = false
     @Published public var telemetry: SystemTelemetrySnapshot = SystemTelemetrySnapshot()
     @Published public var hasLocalD3DMetal: Bool = false
+    @Published public var autoCompatSyncedCount: Int = 0
 
     public let gamepadNavigator: GamepadNavigator
     public let debugHUDState: DebugHUDState
@@ -49,7 +47,6 @@ public final class AlloyPlayAppModel: ObservableObject {
         self.profileStore = profileStore
         self.telemetrySampler = SystemTelemetrySampler()
         self.settings = profileStore.loadSettings()
-        self.profiles = profileStore.loadProfiles()
         self.hasLocalD3DMetal = AlloyPlayPaths.detectLocalD3DMetalLibrary() != nil
         self.gamepadNavigator = GamepadNavigator()
         self.debugHUDState = DebugHUDState()
@@ -63,52 +60,30 @@ public final class AlloyPlayAppModel: ObservableObject {
         telemetryTask?.cancel()
     }
 
-    public var selectedGame: SteamLibraryGame? {
-        guard !library.isEmpty else { return nil }
-        let idx = max(0, min(selectedGameIndex, library.count - 1))
-        return library[idx]
-    }
-
-    public func profile(for game: SteamLibraryGame) -> GameLaunchProfile {
-        if let existing = profiles[game.manifest.appID] {
-            return existing
-        }
-        return GameLaunchProfile(
-            appID: game.manifest.appID,
-            backend: game.compat.recommendedBackend
-        )
-    }
-
-    public func saveProfile(_ profile: GameLaunchProfile) {
-        profiles[profile.appID] = profile
-        try? profileStore.saveProfile(profile)
-        updateHUDPipelineLabels()
-    }
-
-    public func setDebugMode(_ enabled: Bool) {
-        settings.debugMode = enabled
+    public func updateSettings(_ mutate: (inout AlloyPlaySettings) -> Void) {
+        mutate(&settings)
         try? profileStore.saveSettings(settings)
         syncHUDVisibility()
     }
 
-    public func cycleHUDCorner() {
-        let all = HUDCorner.allCases
-        if let idx = all.firstIndex(of: settings.hudCorner) {
-            settings.hudCorner = all[(idx + 1) % all.count]
-        } else {
-            settings.hudCorner = .topRight
-        }
-        try? profileStore.saveSettings(settings)
-        hudController.reposition(to: settings.hudCorner)
+    public func setDebugMode(_ enabled: Bool) {
+        updateSettings { $0.debugMode = enabled }
     }
 
-    public func refreshLibraryAndStatus() {
+    public func cycleHUDCorner() {
+        let all = HUDCorner.allCases
+        let next: HUDCorner
+        if let idx = all.firstIndex(of: settings.hudCorner) {
+            next = all[(idx + 1) % all.count]
+        } else {
+            next = .topRight
+        }
+        updateSettings { $0.hudCorner = next }
+    }
+
+    public func refreshStatus() {
         gamepadNavigator.refreshAndBindControllers()
         steamStatus = steamManager.status(inPrefix: "default")
-        library = steamManager.installedGameLibrary(inPrefix: "default")
-        if selectedGameIndex >= library.count {
-            selectedGameIndex = max(0, library.count - 1)
-        }
         isSteamRunning = steamManager.isSteamProcessRunning()
         updateHUDPipelineLabels()
     }
@@ -129,7 +104,7 @@ public final class AlloyPlayAppModel: ObservableObject {
                 }
             )
             bootState = .ready(result)
-            refreshLibraryAndStatus()
+            refreshStatus()
             startTelemetryLoop()
         } catch {
             bootState = .failed(error.localizedDescription)
@@ -152,19 +127,24 @@ public final class AlloyPlayAppModel: ObservableObject {
             }
             steamStatus = status
             steamInstallProgress = nil
-            refreshLibraryAndStatus()
-            statusBanner = "Steam installed cleanly. Ready to launch Gaming Mode."
+            refreshStatus()
+            statusBanner = "Steam installed cleanly. Ready to start Gaming Mode."
         } catch {
             steamInstallProgress = nil
             statusBanner = "Steam install failed: \(error.localizedDescription)"
         }
     }
 
-    public func launchSteamGamingMode() async {
+    public func startSteam() async {
         statusBanner = nil
         if !(steamStatus?.isInstalled ?? steamManager.isSteamInstalled(inPrefix: "default")) {
             await installSteam()
             guard steamStatus?.isInstalled == true else { return }
+        }
+
+        // Apply global Auto-Compat sync before launching Steam
+        if settings.autoSyncSteamLaunchOptions && !steamManager.isSteamProcessRunning() {
+            autoCompatSyncedCount = steamManager.syncAutoCompatToSteam(inPrefix: "default")
         }
 
         do {
@@ -173,13 +153,14 @@ public final class AlloyPlayAppModel: ObservableObject {
                 disableCEFSandbox: true,
                 disableCEFGPU: false,
                 backend: settings.defaultBackend,
-                enableMetalHUD: settings.debugMode
+                enableMetalHUD: settings.effectiveMetalHUD
             )
             let process = try steamManager.launchSteam(inPrefix: "default", options: options)
             isSteamRunning = true
-            statusBanner = settings.debugMode
-                ? "Launching Steam Big Picture (-gamepadui) with Debug Mode & Metal FPS HUD..."
-                : "Launching Steam Big Picture (-gamepadui) on \(settings.defaultBackend.rawValue.uppercased())..."
+            updateHUDPipelineLabels()
+
+            let hudText = settings.effectiveMetalHUD ? " + Metal FPS HUD" : ""
+            statusBanner = "Starting Steam Gaming Mode (-gamepadui) on \(settings.defaultBackend.rawValue.uppercased())\(hudText)..."
 
             Task.detached { [weak self] in
                 for _ in 0..<15 {
@@ -194,50 +175,16 @@ public final class AlloyPlayAppModel: ObservableObject {
                 }
                 process.waitUntilExit()
                 await MainActor.run {
-                    self?.refreshLibraryAndStatus()
+                    self?.refreshStatus()
                 }
             }
         } catch {
-            statusBanner = "Failed to launch Steam: \(error.localizedDescription)"
-        }
-    }
-
-    public func launchSelectedGame() {
-        guard let game = selectedGame else {
-            Task { await launchSteamGamingMode() }
-            return
-        }
-        launchGame(game)
-    }
-
-    public func launchGame(_ game: SteamLibraryGame) {
-        let profile = profile(for: game)
-        do {
-            let result = try steamManager.launchGame(
-                appID: game.manifest.appID,
-                inPrefix: "default",
-                profile: profile,
-                compat: game.compat,
-                debugMode: settings.debugMode
-            )
-            isSteamRunning = true
-            debugHUDState.lastLaunchedGameName = game.manifest.name
-            debugHUDState.activeBackendLabel = result.backend.rawValue.uppercased()
-            debugHUDState.activeFlagsLabel = result.appliedArguments.joined(separator: " ")
-            debugHUDState.metalHUDEnabled = result.metalHUDEnabled
-
-            let flagsText = result.appliedArguments.isEmpty
-                ? "no extra flags"
-                : result.appliedArguments.joined(separator: " ")
-            let hudText = result.metalHUDEnabled ? " + Metal FPS HUD" : ""
-            statusBanner = "Launching \(game.manifest.name) via \(result.backend.rawValue.uppercased()) (\(flagsText))\(hudText)..."
-        } catch {
-            statusBanner = "Failed to launch \(game.manifest.name): \(error.localizedDescription)"
+            statusBanner = "Failed to start Steam: \(error.localizedDescription)"
         }
     }
 
     public func runCommonRedistInstall() {
-        statusBanner = "Checking & installing Windows DirectX/VC++ redistributables in background..."
+        statusBanner = "Checking & installing DirectX / VC++ redistributables in background..."
         Task.detached { [steamManager] in
             let installed = steamManager.installCommonRedistIfNeeded(inPrefix: "default", force: false)
             await MainActor.run { [weak self] in
@@ -269,13 +216,6 @@ public final class AlloyPlayAppModel: ObservableObject {
         }
     }
 
-    public func moveSelection(by delta: Int) {
-        guard !library.isEmpty else { return }
-        let next = (selectedGameIndex + delta + library.count) % library.count
-        selectedGameIndex = next
-        updateHUDPipelineLabels()
-    }
-
     private func configureCallbacks() {
         debugHUDState.onCycleCorner = { [weak self] in
             self?.cycleHUDCorner()
@@ -290,26 +230,20 @@ public final class AlloyPlayAppModel: ObservableObject {
         gamepadNavigator.onAction = { [weak self] action in
             guard let self else { return }
             switch action {
-            case .moveLeft:
-                if self.settingsSheetGame == nil { self.moveSelection(by: -1) }
-            case .moveRight:
-                if self.settingsSheetGame == nil { self.moveSelection(by: 1) }
-            case .moveUp, .moveDown:
-                break
-            case .confirm:
-                if self.settingsSheetGame == nil { self.launchSelectedGame() }
+            case .confirm, .launchSteamBigPicture:
+                if !self.showingGlobalSettings {
+                    Task { await self.startSteam() }
+                }
             case .back:
-                if self.settingsSheetGame != nil {
-                    self.settingsSheetGame = nil
+                if self.showingGlobalSettings {
+                    self.showingGlobalSettings = false
                 }
             case .gameSettings:
-                if let game = self.selectedGame {
-                    self.settingsSheetGame = game
-                }
-            case .launchSteamBigPicture:
-                Task { await self.launchSteamGamingMode() }
+                self.showingGlobalSettings.toggle()
             case .toggleDebugHUD:
                 self.setDebugMode(!self.settings.debugMode)
+            case .moveLeft, .moveRight, .moveUp, .moveDown:
+                break
             }
         }
     }
@@ -320,16 +254,9 @@ public final class AlloyPlayAppModel: ObservableObject {
     }
 
     private func updateHUDPipelineLabels() {
-        if let game = selectedGame {
-            let p = profile(for: game)
-            debugHUDState.activeBackendLabel = p.backend.rawValue.uppercased()
-            debugHUDState.activeFlagsLabel = p.resolvedLaunchArguments(compat: game.compat).joined(separator: " ")
-            debugHUDState.metalHUDEnabled = p.resolvedMetalHUD(debugMode: settings.debugMode)
-        } else {
-            debugHUDState.activeBackendLabel = settings.defaultBackend.rawValue.uppercased()
-            debugHUDState.activeFlagsLabel = ""
-            debugHUDState.metalHUDEnabled = settings.debugMode
-        }
+        debugHUDState.activeBackendLabel = settings.defaultBackend.rawValue.uppercased()
+        debugHUDState.activeFlagsLabel = settings.autoSyncSteamLaunchOptions ? "Auto-Compat (-dx11 UE5)" : ""
+        debugHUDState.metalHUDEnabled = settings.effectiveMetalHUD
     }
 
     private func startTelemetryLoop() {
@@ -363,53 +290,54 @@ public struct GamingModeRootView: View {
             case .bootstrapping(let progress):
                 firstRunProgressView(progress)
             case .ready(let result):
-                gamingModeShellView(result)
+                launcherShellView(result)
             case .failed(let message):
                 errorView(message)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            backgroundLayer
-        }
-        .clipped()
+        .background(
+            LinearGradient(
+                colors: [Color(red: 0.06, green: 0.09, blue: 0.14), Color(red: 0.02, green: 0.03, blue: 0.06)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+        )
         .foregroundStyle(.white)
         .focusable()
         .focused($isRootFocused)
-        .onKeyPress(.leftArrow) {
-            model.moveSelection(by: -1)
-            return .handled
-        }
-        .onKeyPress(.rightArrow) {
-            model.moveSelection(by: 1)
-            return .handled
-        }
         .onKeyPress(.return) {
-            model.launchSelectedGame()
-            return .handled
-        }
-        .onKeyPress(.escape) {
-            if model.settingsSheetGame != nil {
-                model.settingsSheetGame = nil
+            if !model.showingGlobalSettings {
+                Task { await model.startSteam() }
                 return .handled
             }
             return .ignored
         }
-        .sheet(item: $model.settingsSheetGame) { game in
-            GameSettingsSheetView(
-                game: game,
-                initialProfile: model.profile(for: game),
-                debugMode: model.settings.debugMode,
+        .onKeyPress(.escape) {
+            if model.showingGlobalSettings {
+                model.showingGlobalSettings = false
+                return .handled
+            }
+            return .ignored
+        }
+        .sheet(isPresented: $model.showingGlobalSettings) {
+            GlobalGameSettingsSheet(
+                settings: model.settings,
                 hasLocalD3DMetal: model.hasLocalD3DMetal,
+                isSteamRunning: model.isSteamRunning,
                 onSave: { updated in
-                    model.saveProfile(updated)
-                    model.settingsSheetGame = nil
+                    model.updateSettings { $0 = updated }
+                    model.showingGlobalSettings = false
                 },
                 onInstallRedist: {
                     model.runCommonRedistInstall()
                 },
+                onStopWine: {
+                    model.forceStopWine()
+                },
                 onDismiss: {
-                    model.settingsSheetGame = nil
+                    model.showingGlobalSettings = false
                 }
             )
         }
@@ -417,44 +345,6 @@ public struct GamingModeRootView: View {
             isRootFocused = true
             await model.ensureRuntimeReady()
         }
-    }
-
-    @ViewBuilder
-    private var backgroundLayer: some View {
-        GeometryReader { geo in
-            ZStack {
-                LinearGradient(
-                    colors: [Color(red: 0.05, green: 0.08, blue: 0.13), Color(red: 0.02, green: 0.03, blue: 0.06)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-
-                if let heroURL = model.selectedGame?.artwork.heroURL,
-                   let nsImage = NSImage(contentsOf: heroURL) {
-                    Image(nsImage: nsImage)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                        .opacity(0.32)
-                        .blur(radius: 8)
-                        .transition(.opacity)
-                        .id(heroURL.path)
-                }
-
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(0.45),
-                        Color(red: 0.03, green: 0.05, blue: 0.09).opacity(0.84),
-                        Color(red: 0.02, green: 0.03, blue: 0.06).opacity(0.97)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .ignoresSafeArea()
     }
 
     private func firstRunProgressView(_ progress: BootstrapProgress) -> some View {
@@ -485,367 +375,195 @@ public struct GamingModeRootView: View {
         .padding(40)
     }
 
-    private func gamingModeShellView(_ result: BootstrapResult) -> some View {
-        VStack(spacing: 0) {
-            topStatusBar(result)
-                .padding(.horizontal, 28)
-                .padding(.top, 18)
-                .padding(.bottom, 12)
+    private func launcherShellView(_ result: BootstrapResult) -> some View {
+        let steamInstalled = model.steamStatus?.isInstalled ?? false
 
-            if let installProgress = model.steamInstallProgress {
-                VStack(spacing: 6) {
-                    ProgressView(value: installProgress.fractionCompleted, total: 1.0)
-                        .progressViewStyle(.linear)
-                        .tint(.cyan)
-                    Text(installProgress.message)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                .padding(.horizontal, 28)
-                .padding(.bottom, 12)
-            }
-
-            if let selected = model.selectedGame {
-                selectedGameHeroPanel(selected)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 6)
-            } else {
-                emptyLibraryPanel
-                    .padding(.horizontal, 28)
-                    .padding(.top, 20)
-            }
-
-            Spacer(minLength: 14)
-
-            if !model.library.isEmpty {
-                libraryCarouselSection
-                    .padding(.bottom, 12)
-            }
-
-            if let banner = model.statusBanner {
+        return VStack(spacing: 0) {
+            // Top bar
+            HStack(spacing: 12) {
                 HStack(spacing: 8) {
-                    Image(systemName: "info.circle.fill")
+                    Image(systemName: "gamecontroller.fill")
+                        .font(.title3)
                         .foregroundStyle(.cyan)
-                    Text(banner)
-                        .font(.caption)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer()
+                    Text("ALLOYPLAY")
+                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .tracking(2.5)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal, 28)
-                .padding(.bottom, 10)
-            }
 
-            bottomPromptBar
-        }
-    }
+                Text("Wine \(result.manifest.wineVersion)")
+                    .font(.caption.monospaced())
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(.white.opacity(0.08), in: Capsule())
+                    .foregroundStyle(.white.opacity(0.75))
 
-    private func topStatusBar(_ result: BootstrapResult) -> some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "gamecontroller.fill")
-                    .font(.title3)
-                    .foregroundStyle(.cyan)
-                Text("ALLOYPLAY")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-                    .tracking(2.5)
-            }
-
-            Text("Wine \(result.manifest.wineVersion) · DXMT")
-                .font(.caption.monospaced())
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(model.gamepadNavigator.connectedControllerNames.isEmpty ? Color.gray : Color.green)
+                        .frame(width: 7, height: 7)
+                    Text(model.gamepadNavigator.connectedControllerNames.first ?? "No Gamepad")
+                        .font(.caption)
+                }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(.white.opacity(0.08), in: Capsule())
-                .foregroundStyle(.white.opacity(0.8))
+                .background(.white.opacity(0.07), in: Capsule())
 
-            // Gamepad pill
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(model.gamepadNavigator.connectedControllerNames.isEmpty ? Color.gray : Color.green)
-                    .frame(width: 7, height: 7)
-                Text(model.gamepadNavigator.connectedControllerNames.first ?? "No Gamepad")
-                    .font(.caption)
+                Spacer()
+
+                Button {
+                    model.setDebugMode(!model.settings.debugMode)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "gauge.with.dots.needle.67percent")
+                        Text(debugToggleLabel)
+                            .font(.caption.monospaced())
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(
+                        (model.settings.debugMode ? Color.green : Color.white)
+                            .opacity(model.settings.debugMode ? 0.22 : 0.08),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            model.settings.debugMode ? Color.green.opacity(0.6) : Color.white.opacity(0.15),
+                            lineWidth: 1
+                        )
+                    )
+                    .foregroundStyle(model.settings.debugMode ? .green : .white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    model.showingGlobalSettings = true
+                } label: {
+                    Label("Game Settings", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(.white.opacity(0.07), in: Capsule())
+            .padding(.horizontal, 28)
+            .padding(.top, 20)
 
             Spacer()
 
-            // Debug Mode HUD Toggle (flag)
-            Button {
-                model.setDebugMode(!model.settings.debugMode)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "gauge.with.dots.needle.67percent")
-                    Text(debugToggleLabel)
-                        .font(.caption.monospaced())
+            // Single focused storefront launcher card: Start Steam
+            VStack(spacing: 22) {
+                VStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .fill(Color.cyan.opacity(0.16))
+                            .frame(width: 72, height: 72)
+                        Image(systemName: "play.tv.fill")
+                            .font(.system(size: 32, weight: .semibold))
+                            .foregroundStyle(.cyan)
+                    }
+
+                    Text("Steam Gaming Mode")
+                        .font(.system(size: 28, weight: .bold, design: .rounded))
+
+                    Text(steamInstalled ? "Windows Steam Client · Big Picture (-gamepadui)" : "Will auto-download Steam from Valve CDN on first launch")
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .multilineTextAlignment(.center)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    (model.settings.debugMode ? Color.green : Color.white).opacity(model.settings.debugMode ? 0.22 : 0.08),
-                    in: Capsule()
-                )
-                .overlay(
-                    Capsule().strokeBorder(
-                        model.settings.debugMode ? Color.green.opacity(0.6) : Color.white.opacity(0.15),
-                        lineWidth: 1
-                    )
-                )
-                .foregroundStyle(model.settings.debugMode ? .green : .white.opacity(0.85))
-            }
-            .buttonStyle(.plain)
-            .help("Toggle floating corner Debug Telemetry HUD (Temp, CPU, RAM, Metal FPS HUD)")
 
-            Button {
-                Task { await model.launchSteamGamingMode() }
-            } label: {
-                Label(
-                    model.isSteamRunning ? "Steam Running" : "Steam Big Picture",
-                    systemImage: "tv"
-                )
-                .font(.caption.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-            .tint(.cyan)
+                // Active global settings pills
+                HStack(spacing: 8) {
+                    statusPill(model.settings.defaultBackend.rawValue.uppercased(), color: .cyan)
+                    statusPill(model.settings.autoSyncSteamLaunchOptions ? "Auto-Compat ON" : "Auto-Compat OFF", color: model.settings.autoSyncSteamLaunchOptions ? .green : .gray)
+                    if model.settings.effectiveMetalHUD {
+                        statusPill("Metal FPS HUD ON", color: .green)
+                    }
+                    if model.isSteamRunning {
+                        statusPill("Running", color: .green)
+                    }
+                }
 
-            Button {
-                model.refreshLibraryAndStatus()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.caption.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-            .help("Rescan Steam library & controllers")
+                if let installProgress = model.steamInstallProgress {
+                    VStack(spacing: 6) {
+                        ProgressView(value: installProgress.fractionCompleted, total: 1.0)
+                            .progressViewStyle(.linear)
+                            .tint(.cyan)
+                        Text(installProgress.message)
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                    .frame(maxWidth: 380)
+                }
 
-            if model.isSteamRunning {
+                // Single primary launcher button: Start Steam
                 Button {
-                    model.forceStopWine()
+                    Task { await model.startSteam() }
                 } label: {
-                    Image(systemName: "power")
-                        .font(.caption.weight(.bold))
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.fill")
+                        Text("Start Steam")
+                            .font(.headline.weight(.bold))
+                    }
+                    .frame(minWidth: 240)
+                    .padding(.vertical, 12)
                 }
-                .buttonStyle(.bordered)
-                .tint(.red)
-                .help("Stop all Wine processes")
+                .buttonStyle(.borderedProminent)
+                .tint(.cyan)
+                .controlSize(.large)
+                .disabled(model.steamInstallProgress != nil)
             }
+            .padding(.horizontal, 44)
+            .padding(.vertical, 36)
+            .frame(maxWidth: 520)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+            )
+
+            if let banner = model.statusBanner {
+                Text(banner)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: 520)
+                    .padding(.top, 16)
+            }
+
+            Spacer()
+
+            // Bottom controller legend
+            HStack(spacing: 22) {
+                gamepadPrompt("A", "Start Steam")
+                gamepadPrompt("X", "Game Settings")
+                gamepadPrompt("RB", "Toggle Debug HUD")
+                Spacer()
+                Text("HUD: \(model.settings.hudCorner.rawValue)")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 10)
+            .background(.black.opacity(0.45))
         }
     }
 
     private var debugToggleLabel: String {
         if model.settings.debugMode {
             if let temp = model.telemetry.socTemperatureCelsius {
-                return String(format: "Debug HUD ON · %.0f°C", temp)
+                return String(format: "Debug HUD · %.0f°C", temp)
             }
             return "Debug HUD ON"
         }
         return "Debug HUD OFF"
     }
 
-    private func selectedGameHeroPanel(_ game: SteamLibraryGame) -> some View {
-        let profile = model.profile(for: game)
-        let resolvedArgs = profile.resolvedLaunchArguments(compat: game.compat)
-        let hudOn = profile.resolvedMetalHUD(debugMode: model.settings.debugMode)
-
-        return HStack(alignment: .bottom, spacing: 24) {
-            VStack(alignment: .leading, spacing: 12) {
-                if let logoURL = game.artwork.logoURL, let nsLogo = NSImage(contentsOf: logoURL) {
-                    Image(nsImage: nsLogo)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 340, maxHeight: 96, alignment: .leading)
-                } else {
-                    Text(game.manifest.name)
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .lineLimit(2)
-                }
-
-                // Auto-Compat Badges Row
-                HStack(spacing: 8) {
-                    compatBadge(game.compat.rating)
-
-                    ForEach(game.compat.badges, id: \.self) { badge in
-                        Text(badge)
-                            .font(.caption2.monospaced().weight(.semibold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.white.opacity(0.11), in: Capsule())
-                    }
-
-                    Text(profile.backend.rawValue.uppercased())
-                        .font(.caption2.monospaced().weight(.bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.cyan.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.cyan)
-
-                    if hudOn {
-                        Text("MTL FPS HUD")
-                            .font(.caption2.monospaced().weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.green.opacity(0.2), in: Capsule())
-                            .foregroundStyle(.green)
-                    }
-                }
-
-                if let firstNote = game.compat.notes.first {
-                    Text(firstNote)
-                        .font(.callout)
-                        .foregroundStyle(.white.opacity(0.8))
-                        .frame(maxWidth: 620, alignment: .leading)
-                        .lineLimit(2)
-                }
-
-                HStack(spacing: 14) {
-                    Button {
-                        model.launchGame(game)
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "play.fill")
-                            Text("PLAY")
-                                .fontWeight(.bold)
-                            if !resolvedArgs.isEmpty {
-                                Text("(\(resolvedArgs.joined(separator: " ")))")
-                                    .font(.caption.monospaced())
-                                    .opacity(0.85)
-                            }
-                        }
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .controlSize(.large)
-
-                    Button {
-                        model.settingsSheetGame = game
-                    } label: {
-                        Label("Game Settings", systemImage: "slider.horizontal.3")
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                }
-            }
-
-            Spacer()
-
-            if let size = game.manifest.sizeOnDisk, size > 0 {
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("APP ID \(String(game.manifest.appID))")
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.white.opacity(0.55))
-                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
-                        .font(.callout.monospaced().weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                .padding(12)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
-            }
-        }
-        .padding(24)
-        .background(.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 20))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(.white.opacity(0.1), lineWidth: 1)
-        )
-    }
-
-    private var libraryCarouselSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("INSTALLED LIBRARY (\(model.library.count))")
-                    .font(.caption.monospaced().weight(.bold))
-                    .foregroundStyle(.white.opacity(0.65))
-                Spacer()
-                Text("Auto-Compat active · Use D-Pad / Arrow keys")
-                    .font(.caption2)
-                    .foregroundStyle(.white.opacity(0.5))
-            }
-            .padding(.horizontal, 28)
-
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 18) {
-                        ForEach(Array(model.library.enumerated()), id: \.element.id) { index, game in
-                            let isSelected = index == model.selectedGameIndex
-                            GameCapsuleCard(game: game, isSelected: isSelected)
-                                .id(game.id)
-                                .onTapGesture {
-                                    if isSelected {
-                                        model.launchGame(game)
-                                    } else {
-                                        model.selectedGameIndex = index
-                                    }
-                                }
-                        }
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.vertical, 10)
-                }
-                .onChange(of: model.selectedGameIndex) { _, newIndex in
-                    if newIndex >= 0, newIndex < model.library.count {
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo(model.library[newIndex].id, anchor: .center)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var emptyLibraryPanel: some View {
-        let steamInstalled = model.steamStatus?.isInstalled ?? false
-        return VStack(spacing: 16) {
-            Image(systemName: "square.grid.2x2")
-                .font(.system(size: 42))
-                .foregroundStyle(.cyan.opacity(0.8))
-
-            Text(steamInstalled ? "No Steam Games Installed Yet" : "Steam Client Ready to Install")
-                .font(.title2.bold())
-
-            Text(
-                steamInstalled
-                    ? "Open Steam Big Picture to sign in and download Windows games. AlloyPlay will automatically detect each game's engine and optimal flags."
-                    : "Click below to fetch Steam from Valve's CDN and launch Steam Gaming Mode (-gamepadui)."
-            )
-            .font(.callout)
-            .foregroundStyle(.white.opacity(0.75))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 520)
-
-            Button(steamInstalled ? "Open Steam Big Picture (-gamepadui)" : "Install & Launch Steam") {
-                Task { await model.launchSteamGamingMode() }
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.cyan)
-            .controlSize(.large)
-        }
-        .padding(36)
-        .frame(maxWidth: .infinity)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private var bottomPromptBar: some View {
-        HStack(spacing: 22) {
-            gamepadPrompt("A", "Play")
-            gamepadPrompt("X", "Game Settings")
-            gamepadPrompt("Y", "Steam Big Picture")
-            gamepadPrompt("RB", "Toggle Debug HUD")
-            Spacer()
-            Text("Corner HUD: \(model.settings.hudCorner.rawValue)")
-                .font(.caption2.monospaced())
-                .foregroundStyle(.white.opacity(0.55))
-        }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 10)
-        .background(.black.opacity(0.5))
+    private func statusPill(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.caption2.monospaced().weight(.semibold))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(color.opacity(0.18), in: Capsule())
+            .foregroundStyle(color)
     }
 
     private func gamepadPrompt(_ glyph: String, _ label: String) -> some View {
@@ -859,33 +577,6 @@ public struct GamingModeRootView: View {
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.8))
         }
-    }
-
-    private func compatBadge(_ rating: CompatibilityRating) -> some View {
-        let color: Color = {
-            switch rating {
-            case .verified: return .green
-            case .playable: return .cyan
-            case .caution: return .orange
-            case .unsupported: return .red
-            }
-        }()
-
-        let icon: String = {
-            switch rating {
-            case .verified: return "checkmark.seal.fill"
-            case .playable: return "play.circle.fill"
-            case .caution: return "exclamationmark.triangle.fill"
-            case .unsupported: return "xmark.octagon.fill"
-            }
-        }()
-
-        return Label(rating.rawValue, systemImage: icon)
-            .font(.caption2.weight(.bold))
-            .padding(.horizontal, 9)
-            .padding(.vertical, 4)
-            .background(color.opacity(0.22), in: Capsule())
-            .foregroundStyle(color)
     }
 
     private func errorView(_ message: String) -> some View {
@@ -917,116 +608,70 @@ public struct GamingModeRootView: View {
     }
 }
 
-private struct GameCapsuleCard: View {
-    let game: SteamLibraryGame
-    let isSelected: Bool
-
-    var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            if let capsuleURL = game.artwork.capsuleURL, let nsImage = NSImage(contentsOf: capsuleURL) {
-                Image(nsImage: nsImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 156, height: 220)
-                    .clipped()
-            } else {
-                LinearGradient(
-                    colors: [Color(red: 0.14, green: 0.2, blue: 0.3), Color(red: 0.08, green: 0.11, blue: 0.18)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .frame(width: 156, height: 220)
-            }
-
-            LinearGradient(
-                colors: [.clear, .black.opacity(0.88)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-
-            VStack(alignment: .leading, spacing: 4) {
-                if !game.compat.autoLaunchArguments.isEmpty {
-                    Text(game.compat.autoLaunchArguments.joined(separator: " "))
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.cyan.opacity(0.85), in: Capsule())
-                        .foregroundStyle(.black)
-                }
-                Text(game.manifest.name)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-            }
-            .padding(10)
-        }
-        .frame(width: 156, height: 220)
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(isSelected ? Color.cyan : Color.white.opacity(0.14), lineWidth: isSelected ? 3 : 1)
-        )
-        .scaleEffect(isSelected ? 1.05 : 0.97)
-        .shadow(color: isSelected ? .cyan.opacity(0.35) : .black.opacity(0.4), radius: isSelected ? 14 : 6)
-        .animation(.easeOut(duration: 0.16), value: isSelected)
-    }
-}
-
 @MainActor
-private final class GameSettingsDraft: ObservableObject {
-    @Published var backend: GraphicsBackend
-    @Published var autoCompatEnabled: Bool
-    @Published var forceDX11: Bool
+private final class GlobalSettingsDraft: ObservableObject {
+    @Published var defaultBackend: GraphicsBackend
+    @Published var autoSyncSteamLaunchOptions: Bool
+    @Published var debugMode: Bool
     @Published var enableMetalHUD: Bool
-    @Published var customLaunchArgs: String
+    @Published var hudCorner: HUDCorner
 
-    init(game: SteamLibraryGame, initialProfile: GameLaunchProfile, debugMode: Bool) {
-        self.backend = initialProfile.backend
-        self.autoCompatEnabled = initialProfile.autoCompatEnabled
-        self.forceDX11 = initialProfile.forceDX11Override ?? game.compat.autoLaunchArguments.contains("-dx11")
-        self.enableMetalHUD = initialProfile.resolvedMetalHUD(debugMode: debugMode)
-        self.customLaunchArgs = initialProfile.customLaunchArgs
+    init(settings: AlloyPlaySettings) {
+        self.defaultBackend = settings.defaultBackend
+        self.autoSyncSteamLaunchOptions = settings.autoSyncSteamLaunchOptions
+        self.debugMode = settings.debugMode
+        self.enableMetalHUD = settings.enableMetalHUD
+        self.hudCorner = settings.hudCorner
+    }
+
+    func toSettings() -> AlloyPlaySettings {
+        AlloyPlaySettings(
+            debugMode: debugMode,
+            hudCorner: hudCorner,
+            defaultBackend: defaultBackend,
+            autoSyncSteamLaunchOptions: autoSyncSteamLaunchOptions,
+            enableMetalHUD: enableMetalHUD
+        )
     }
 }
 
-private struct GameSettingsSheetView: View {
-    let game: SteamLibraryGame
+private struct GlobalGameSettingsSheet: View {
     let hasLocalD3DMetal: Bool
-    let onSave: (GameLaunchProfile) -> Void
+    let isSteamRunning: Bool
+    let onSave: (AlloyPlaySettings) -> Void
     let onInstallRedist: () -> Void
+    let onStopWine: () -> Void
     let onDismiss: () -> Void
 
-    @StateObject private var draft: GameSettingsDraft
+    @StateObject private var draft: GlobalSettingsDraft
 
     init(
-        game: SteamLibraryGame,
-        initialProfile: GameLaunchProfile,
-        debugMode: Bool,
+        settings: AlloyPlaySettings,
         hasLocalD3DMetal: Bool,
-        onSave: @escaping (GameLaunchProfile) -> Void,
+        isSteamRunning: Bool,
+        onSave: @escaping (AlloyPlaySettings) -> Void,
         onInstallRedist: @escaping () -> Void,
+        onStopWine: @escaping () -> Void,
         onDismiss: @escaping () -> Void
     ) {
-        self.game = game
         self.hasLocalD3DMetal = hasLocalD3DMetal
+        self.isSteamRunning = isSteamRunning
         self.onSave = onSave
         self.onInstallRedist = onInstallRedist
+        self.onStopWine = onStopWine
         self.onDismiss = onDismiss
-        _draft = StateObject(wrappedValue: GameSettingsDraft(
-            game: game,
-            initialProfile: initialProfile,
-            debugMode: debugMode
-        ))
+        _draft = StateObject(wrappedValue: GlobalSettingsDraft(settings: settings))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            // Header
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(game.manifest.name)
+                    Text("Game Settings")
                         .font(.title3.bold())
-                    Text("AppID \(String(game.manifest.appID)) • \(game.compat.engine.rawValue) • \(game.compat.architecture.rawValue)")
-                        .font(.caption.monospaced())
+                    Text("Applies globally to Steam & all Windows games")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -1036,69 +681,128 @@ private struct GameSettingsSheetView: View {
 
             Divider()
 
+            // Graphics Backend (short labels so segmented control never overflows)
             VStack(alignment: .leading, spacing: 8) {
                 Text("Graphics Backend")
-                    .font(.headline)
-                Picker("Backend", selection: $draft.backend) {
-                    Text("DXMT (Recommended)").tag(GraphicsBackend.dxmt)
-                    Text("DXVK + MoltenVK").tag(GraphicsBackend.dxvk)
-                    Text(hasLocalD3DMetal ? "D3DMetal (Local GPTK)" : "D3DMetal (Not Installed)").tag(GraphicsBackend.d3dmetal)
+                    .font(.subheadline.weight(.semibold))
+
+                Picker("Graphics Backend", selection: $draft.defaultBackend) {
+                    Text("DXMT").tag(GraphicsBackend.dxmt)
+                    Text("DXVK").tag(GraphicsBackend.dxvk)
+                    Text("D3DMetal").tag(GraphicsBackend.d3dmetal)
                     Text("WineD3D").tag(GraphicsBackend.wined3d)
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
+                .frame(maxWidth: .infinity)
+
+                Text(backendDescription(draft.defaultBackend))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Toggle("Auto-Compat Detection (auto-apply engine flags)", isOn: $draft.autoCompatEnabled)
-            Toggle("Force DirectX 11 (-dx11)", isOn: $draft.forceDX11)
-            Toggle("Show Apple Metal Performance HUD (FPS / Frametime)", isOn: $draft.enableMetalHUD)
+            // Global switches card
+            VStack(alignment: .leading, spacing: 12) {
+                settingToggleRow(
+                    title: "Auto-Compat Detection",
+                    subtitle: "Auto-apply flags like -dx11 for Unreal Engine 5 games",
+                    isOn: $draft.autoSyncSteamLaunchOptions
+                )
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Custom Launch Flags")
+                Divider()
+
+                settingToggleRow(
+                    title: "Debug Telemetry HUD",
+                    subtitle: "Floating corner popup (Temp, CPU, RAM) + Metal FPS HUD",
+                    isOn: $draft.debugMode
+                )
+
+                Divider()
+
+                settingToggleRow(
+                    title: "Always Show Apple Metal FPS HUD",
+                    subtitle: "Draws real-time FPS & frame time on game window",
+                    isOn: $draft.enableMetalHUD
+                )
+            }
+            .padding(14)
+            .background(.gray.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+
+            // HUD Corner selector
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Debug HUD Corner")
                     .font(.subheadline.weight(.semibold))
-                TextField("e.g. -windowed -ResX=1280 -ResY=720", text: $draft.customLaunchArgs)
-                    .textFieldStyle(.roundedBorder)
-            }
 
-            if !game.compat.notes.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Compatibility Notes")
-                        .font(.caption.bold())
-                        .foregroundStyle(.secondary)
-                    ForEach(game.compat.notes, id: \.self) { note in
-                        Text("• \(note)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Picker("HUD Corner", selection: $draft.hudCorner) {
+                    ForEach(HUDCorner.allCases, id: \.self) { corner in
+                        Text(corner.rawValue).tag(corner)
                     }
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(maxWidth: .infinity)
             }
 
-            HStack {
-                Button("Verify / Install _CommonRedist") {
+            Divider()
+
+            // Footer actions
+            HStack(spacing: 10) {
+                Button("Install _CommonRedist") {
                     onInstallRedist()
                 }
                 .buttonStyle(.bordered)
 
+                if isSteamRunning {
+                    Button("Stop Wine") {
+                        onStopWine()
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.red)
+                }
+
                 Spacer()
 
-                Button("Save Profile") {
-                    let updated = GameLaunchProfile(
-                        appID: game.manifest.appID,
-                        backend: draft.backend,
-                        forceDX11Override: draft.forceDX11,
-                        enableMetalHUDOverride: draft.enableMetalHUD,
-                        customLaunchArgs: draft.customLaunchArgs.trimmingCharacters(in: .whitespacesAndNewlines),
-                        autoCompatEnabled: draft.autoCompatEnabled
-                    )
-                    onSave(updated)
+                Button("Save Settings") {
+                    onSave(draft.toSettings())
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.cyan)
             }
         }
         .padding(24)
-        .frame(width: 560)
+        .frame(width: 520)
+    }
+
+    private func settingToggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 12)
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+        }
+    }
+
+    private func backendDescription(_ backend: GraphicsBackend) -> String {
+        switch backend {
+        case .dxmt:
+            return "Recommended — translates DirectX 10/11 directly to Apple Metal (best performance on Apple Silicon)."
+        case .dxvk:
+            return "DirectX 9/10/11 via Vulkan + MoltenVK. Useful fallback for older titles."
+        case .d3dmetal:
+            return hasLocalD3DMetal
+                ? "Local Apple Game Porting Toolkit detected — supports DirectX 11 & DirectX 12."
+                : "Apple D3DMetal (GPTK) not detected on this Mac. Install GPTK locally to enable DX12."
+        case .wined3d:
+            return "Built-in Wine fallback renderer (lowest performance, compatibility testing only)."
+        }
     }
 }
