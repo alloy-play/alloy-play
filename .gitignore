@@ -1,0 +1,28 @@
+# Swift / Xcode
+.build/
+.swiftpm/
+Package.resolved
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+
+# macOS
+.DS_Store
+._*
+
+# Proprietary / downloaded runtime & Windows binaries (never commit)
+runtime/
+prefixes/
+downloads/
+*.exe
+*.msi
+*.dll
+*.so
+*.dylib
+*.tar.gz
+*.tar.xz
+*.tar
+*.dmg
+*.pkg
+D3DMetal*
+SteamSetup*

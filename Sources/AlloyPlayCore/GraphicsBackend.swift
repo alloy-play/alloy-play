@@ -1,0 +1,137 @@
+import Foundation
+
+public enum GraphicsBackend: String, Codable, CaseIterable, Sendable {
+    case dxmt
+    case dxvk
+    case d3dmetal
+    case wined3d
+
+    public var displayName: String {
+        switch self {
+        case .dxmt: return "DXMT (D3D10/11 -> Metal)"
+        case .dxvk: return "DXVK + MoltenVK (D3D -> Vulkan -> Metal)"
+        case .d3dmetal: return "Apple D3DMetal (External GPTK)"
+        case .wined3d: return "WineD3D (Builtin Fallback)"
+        }
+    }
+}
+
+public struct LaunchOptions: Sendable, Equatable {
+    public var backend: GraphicsBackend
+    public var enableMetalHUD: Bool
+    public var enableEsync: Bool
+    public var enableMsync: Bool
+    public var extraEnvironment: [String: String]
+
+    public init(
+        backend: GraphicsBackend = .dxmt,
+        enableMetalHUD: Bool = false,
+        enableEsync: Bool = false,
+        enableMsync: Bool = true,
+        extraEnvironment: [String: String] = [:]
+    ) {
+        self.backend = backend
+        self.enableMetalHUD = enableMetalHUD
+        self.enableEsync = enableEsync
+        self.enableMsync = enableMsync
+        self.extraEnvironment = extraEnvironment
+    }
+}
+
+public struct RuntimeEnvironmentBuilder: Sendable {
+    public init() {}
+
+    public func buildEnvironment(
+        manifest: RuntimeManifest,
+        prefixURL: URL,
+        options: LaunchOptions,
+        baseEnvironment: [String: String] = ProcessInfo.processInfo.environment,
+        moltenVKICDPath: String? = nil,
+        d3dMetalLibraryPath: String? = nil
+    ) -> [String: String] {
+        var env = baseEnvironment
+        env["WINEPREFIX"] = prefixURL.path
+        env["WINEARCH"] = "win64"
+
+        let wineBinDir = manifest.wineBinDirectory.path
+        if let existingPath = env["PATH"], !existingPath.isEmpty {
+            env["PATH"] = "\(wineBinDir):\(existingPath)"
+        } else {
+            env["PATH"] = "\(wineBinDir):/usr/bin:/bin:/usr/sbin:/sbin"
+        }
+
+        if options.enableMsync {
+            env["WINEMSYNC"] = "1"
+            env.removeValue(forKey: "WINEESYNC")
+        } else if options.enableEsync {
+            env["WINEESYNC"] = "1"
+            env.removeValue(forKey: "WINEMSYNC")
+        }
+
+        if options.enableMetalHUD {
+            env["MTL_HUD_ENABLED"] = "1"
+        } else {
+            env.removeValue(forKey: "MTL_HUD_ENABLED")
+        }
+
+        // Prevent noisy Wine debug spam unless user explicitly set WINEDEBUG.
+        if env["WINEDEBUG"] == nil {
+            env["WINEDEBUG"] = "-all"
+        }
+
+        var dllOverrides: [String] = ["winemenubuilder.exe=d"]
+
+        switch options.backend {
+        case .dxmt:
+            dllOverrides.append(contentsOf: [
+                "d3d10core=n",
+                "d3d11=n",
+                "dxgi=n",
+                "winemetal=n"
+            ])
+            env["DXMT_CONFIG"] = env["DXMT_CONFIG"] ?? "d3d11.preferredMaxFrameRate=120"
+            env["MVK_CONFIG_RESUME_LOST_DEVICE"] = "1"
+        case .dxvk:
+            dllOverrides.append(contentsOf: [
+                "d3d9=n",
+                "d3d10core=n",
+                "d3d11=n",
+                "dxgi=n"
+            ])
+            env["DXVK_ASYNC"] = "1"
+            if let moltenVKICDPath {
+                env["VK_ICD_FILENAMES"] = moltenVKICDPath
+            }
+        case .d3dmetal:
+            dllOverrides.append(contentsOf: [
+                "d3d11=n",
+                "d3d12=n",
+                "dxgi=n"
+            ])
+            if let d3dMetalLibraryPath {
+                let existingDYLD = env["DYLD_FALLBACK_LIBRARY_PATH"] ?? ""
+                env["DYLD_FALLBACK_LIBRARY_PATH"] = existingDYLD.isEmpty
+                    ? d3dMetalLibraryPath
+                    : "\(d3dMetalLibraryPath):\(existingDYLD)"
+            }
+        case .wined3d:
+            dllOverrides.append(contentsOf: [
+                "d3d10core=b",
+                "d3d11=b",
+                "dxgi=b"
+            ])
+        }
+
+        if let existingOverrides = env["WINEDLLOVERRIDES"], !existingOverrides.isEmpty {
+            env["WINEDLLOVERRIDES"] = "\(existingOverrides);\(dllOverrides.joined(separator: ";"))"
+        } else {
+            env["WINEDLLOVERRIDES"] = dllOverrides.joined(separator: ";")
+        }
+
+        for (key, value) in options.extraEnvironment {
+            env[key] = value
+        }
+
+        return env
+    }
+}
