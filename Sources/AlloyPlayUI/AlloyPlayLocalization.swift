@@ -101,6 +101,7 @@ public struct AlloyPlayStrings: Sendable {
         case bannerNoActiveGame
         case bannerForceStopped
         case bannerStoppingSteam
+        case updateAvailable
     }
 
     private static let en: [Key: String] = [
@@ -173,7 +174,8 @@ public struct AlloyPlayStrings: Sendable {
         .bannerRedistInstalled: "Installed redistributables",
         .bannerNoActiveGame: "No active Windows game process found.",
         .bannerForceStopped: "Force-stopped",
-        .bannerStoppingSteam: "Stopping Steam & Wine processes..."
+        .bannerStoppingSteam: "Stopping Steam & Wine processes...",
+        .updateAvailable: "Update"
     ]
 
     private static let zhHans: [Key: String] = [
@@ -246,7 +248,8 @@ public struct AlloyPlayStrings: Sendable {
         .bannerRedistInstalled: "已安装运行库",
         .bannerNoActiveGame: "未检测到正在运行的 Windows 游戏进程。",
         .bannerForceStopped: "已强制结束",
-        .bannerStoppingSteam: "正在停止 Steam 与 Wine 进程..."
+        .bannerStoppingSteam: "正在停止 Steam 与 Wine 进程...",
+        .updateAvailable: "更新"
     ]
 
     private static let zhHant: [Key: String] = [
@@ -319,7 +322,8 @@ public struct AlloyPlayStrings: Sendable {
         .bannerRedistInstalled: "已安裝執行階段庫",
         .bannerNoActiveGame: "未偵測到執行中的 Windows 遊戲。",
         .bannerForceStopped: "已強制結束",
-        .bannerStoppingSteam: "正在停止 Steam 與 Wine..."
+        .bannerStoppingSteam: "正在停止 Steam 與 Wine...",
+        .updateAvailable: "更新"
     ]
 
     private static let vi: [Key: String] = [
@@ -392,7 +396,8 @@ public struct AlloyPlayStrings: Sendable {
         .bannerRedistInstalled: "Đã cài gói hỗ trợ",
         .bannerNoActiveGame: "Không có game Windows nào đang chạy.",
         .bannerForceStopped: "Đã tắt nhanh",
-        .bannerStoppingSteam: "Đang dừng Steam & Wine..."
+        .bannerStoppingSteam: "Đang dừng Steam & Wine...",
+        .updateAvailable: "Cập nhật"
     ]
 
     private static let es: [Key: String] = [
@@ -465,6 +470,7 @@ public struct AlloyPlayStrings: Sendable {
         .bannerRedistInstalled: "Paquetes instalados",
         .bannerNoActiveGame: "No se encontraron juegos de Windows activos.",
         .bannerForceStopped: "Detenido",
-        .bannerStoppingSteam: "Deteniendo Steam y Wine..."
+        .bannerStoppingSteam: "Deteniendo Steam y Wine...",
+        .updateAvailable: "Actualizar"
     ]
 }

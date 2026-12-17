@@ -1,0 +1,68 @@
+name: Build & Publish macOS Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.1.0)'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    name: Build & Package AlloyPlay (Apple Silicon)
+    runs-on: macos-26
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            RAW="${{ github.event.inputs.version }}"
+            TAG="v${RAW#v}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & run AlloyPlayCore unit tests
+        run: |
+          chmod +x scripts/build_local.sh scripts/package_release.sh
+          ./scripts/build_local.sh --test
+
+      - name: Package portable DMG, ZIP & SHA256SUMS
+        run: |
+          ./scripts/package_release.sh "${{ steps.version.outputs.version }}"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: AlloyPlay ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          body: |
+            ## AlloyPlay ${{ steps.version.outputs.tag }} (Apple Silicon · macOS 14+)
+
+            ### Install
+            1. Download **`AlloyPlay-arm64.dmg`** below and drag **AlloyPlay.app** into **`/Applications`**.
+            2. Because this open-source build is ad-hoc signed (no Apple Developer ID notarization yet), run once in Terminal before opening:
+               ```bash
+               xattr -cr /Applications/AlloyPlay.app
+               ```
+            3. Launch **AlloyPlay** — on first run it automatically fetches Wine WoW64, DXMT, DXVK, MoltenVK, and official Steam from CDN (`cdn/catalog.json`).
+
+            > **Requirements:** Apple Silicon Mac (M1/M2/M3/M4), macOS 14.0+, and Rosetta 2 (`softwareupdate --install-rosetta`).
+          files: |
+            dist/AlloyPlay-arm64.dmg
+            dist/AlloyPlay-v${{ steps.version.outputs.version }}-arm64.dmg
+            dist/AlloyPlay-arm64.zip
+            dist/SHA256SUMS.txt

@@ -1,6 +1,17 @@
-# AlloyPlay
+<p align="center">
+  <img src="Assets/AlloyPlayLogo.png" alt="AlloyPlay Logo" width="112" />
+</p>
 
-**Native Apple Silicon Gaming Mode orchestrator for macOS** — inspired by SteamOS Gaming Mode and DroidDeck, styled with native **Apple Liquid Glass**.
+<h1 align="center">AlloyPlay</h1>
+
+<p align="center">
+  <strong>Native Apple Silicon Gaming Mode orchestrator for macOS</strong> — inspired by SteamOS Gaming Mode and DroidDeck, styled with native <strong>Apple Liquid Glass</strong>.
+</p>
+
+<p align="center">
+  <a href="https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg"><strong>Download Latest DMG (Apple Silicon)</strong></a> ·
+  <a href="https://github.com/alloy-play/alloy-play/releases">All Releases</a>
+</p>
 
 Instead of being a thin launcher wrapper, **AlloyPlay** orchestrates the real **Windows Steam Client** (`-gamepadui`) and Windows PC games on Apple Silicon Macs through an automated, zero-script compatibility and telemetry pipeline:
 
@@ -65,26 +76,31 @@ Windows Game / Steam Client (.exe)
 
 ## Quick Start
 
-### 1. Build & Run Unit Tests
+### Option A: Download Pre-Built Release (Recommended)
+
+1. Download the latest installer: **[AlloyPlay-arm64.dmg](https://github.com/alloy-play/alloy-play/releases/latest/download/AlloyPlay-arm64.dmg)**
+2. Open the DMG and drag **AlloyPlay.app** into **`/Applications`**.
+3. Since this open-source build is ad-hoc signed, clear the macOS quarantine attribute once in Terminal before opening:
+   ```bash
+   xattr -cr /Applications/AlloyPlay.app
+   ```
+4. Launch **AlloyPlay** — it automatically fetches Wine WoW64, DXMT, DXVK, MoltenVK, and official Windows Steam from CDN on first run, and checks GitHub Releases automatically for future updates.
+
+### Option B: Build from Source
 
 ```bash
 ./scripts/build_local.sh --test
-```
-
-`scripts/build_local.sh` tries `swift build` first and automatically falls back to direct `swiftc` compilation into `.build/local/` if the host Command Line Tools have a SwiftPM `PackageDescription` interface mismatch. It compiles:
-- `libAlloyPlayCore.dylib` & `libAlloyPlayUI.dylib`
-- `.build/local/alloyplay` (CLI tool)
-- `.build/local/AlloyPlay.app` (native macOS desktop bundle)
-- Standalone `AlloyPlayCore` verification suite (35 assertions)
-
-### 2. Launch the Desktop App
-
-```bash
 open ./.build/local/AlloyPlay.app
 ```
 
+`scripts/build_local.sh` tries `swift build` first and automatically falls back to direct `swiftc` compilation into `.build/local/` if the host Command Line Tools have a SwiftPM `PackageDescription` interface mismatch. To build a portable release DMG/ZIP locally:
+
+```bash
+./scripts/package_release.sh 0.1.0
+```
+
 On first launch, **AlloyPlay.app** will:
-1. Fetch the runtime catalog (`cdn/catalog.json` or custom `ALLOYPLAY_CATALOG_URL`).
+1. Fetch the dynamic runtime catalog from [`cdn/catalog.json`](https://raw.githubusercontent.com/alloy-play/alloy-play/main/cdn/catalog.json) (or custom `ALLOYPLAY_CATALOG_URL`, with built-in upstream fallback).
 2. Download and extract **Wine WoW64 (`darwin-patched-11.22`)**, **DXMT (`v0.81`)**, **DXVK (`v1.10.3`)**, and **MoltenVK (`v1.4.2`)** into `~/Library/Application Support/AlloyPlay/runtime/`.
 3. Initialize the default 64-bit Wine prefix (`~/Library/Application Support/AlloyPlay/prefixes/default`).
 4. When you press **Start Steam** (or `A` / `Enter`), silently download and install official Windows `SteamSetup.exe` from Valve's CDN (if not yet installed) and launch **Steam Big Picture (`-gamepadui`)**.

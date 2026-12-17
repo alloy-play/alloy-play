@@ -23,6 +23,7 @@ public final class AlloyPlayAppModel: ObservableObject {
     @Published public var showingGlobalSettings: Bool = false
     @Published public var telemetry: SystemTelemetrySnapshot = SystemTelemetrySnapshot()
     @Published public var hasLocalD3DMetal: Bool = false
+    @Published public var availableUpdate: AppReleaseInfo?
 
     public let gamepadNavigator: GamepadNavigator
     public let debugHUDState: DebugHUDState
@@ -380,7 +381,11 @@ public struct GamingModeRootView: View {
         }
         .task {
             isRootFocused = true
+            async let updateCheck: AppReleaseInfo? = AppUpdateChecker().checkForUpdate()
             await model.ensureRuntimeReady()
+            if let release = await updateCheck {
+                model.availableUpdate = release
+            }
         }
     }
 
@@ -611,6 +616,20 @@ public struct GamingModeRootView: View {
             Spacer(minLength: 8)
 
             LiquidGlassGroup(spacing: 8) {
+                if let update = model.availableUpdate {
+                    Button {
+                        NSWorkspace.shared.open(update.preferredOpenURL)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.circle.fill")
+                            Text("\(s.t(.updateAvailable)) \(update.tagName)")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(p.positive)
+                    }
+                    .liquidGlassSecondaryButtonStyle(tint: p.positive)
+                }
+
                 // Language Switcher (default EN, supports EN / 简中 / 繁中 / VN / ES)
                 Menu {
                     ForEach(AppLanguage.allCases, id: \.self) { lang in

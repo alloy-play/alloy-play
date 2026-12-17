@@ -119,6 +119,29 @@ public struct RuntimeCatalog: Codable, Sendable, Equatable {
     )
 }
 
+/// Canonical GitHub repository and distribution endpoints for AlloyPlay.
+/// End users receive dynamic runtime updates from `cdn/catalog.json` and
+/// automatic release notifications from GitHub Releases.
+public enum AlloyPlayReleaseConfig {
+    public static let repositoryOwner = "alloy-play"
+    public static let repositoryName = "alloy-play"
+    public static let repositorySlug = "\(repositoryOwner)/\(repositoryName)"
+    public static let fallbackAppVersion = "0.1.0"
+
+    public static let defaultCatalogURL = URL(
+        string: "https://raw.githubusercontent.com/\(repositorySlug)/main/cdn/catalog.json"
+    )!
+    public static let latestReleaseAPIURL = URL(
+        string: "https://api.github.com/repos/\(repositorySlug)/releases/latest"
+    )!
+    public static let releasesPageURL = URL(
+        string: "https://github.com/\(repositorySlug)/releases/latest"
+    )!
+    public static let latestDMGDownloadURL = URL(
+        string: "https://github.com/\(repositorySlug)/releases/latest/download/AlloyPlay-arm64.dmg"
+    )!
+}
+
 public enum CatalogSource: Sendable, Equatable {
     case remoteCDN(URL)
     case builtInFallback(reason: String)
@@ -143,10 +166,12 @@ public struct RuntimeCatalogClient: Sendable {
     ) {
         if let catalogURL {
             self.catalogURL = catalogURL
+        } else if environment["ALLOYPLAY_OFFLINE_CATALOG"] == "1" {
+            self.catalogURL = nil
         } else if let raw = environment["ALLOYPLAY_CATALOG_URL"], !raw.isEmpty, let url = URL(string: raw) {
             self.catalogURL = url
         } else {
-            self.catalogURL = nil
+            self.catalogURL = AlloyPlayReleaseConfig.defaultCatalogURL
         }
     }
 

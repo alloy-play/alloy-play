@@ -5,6 +5,7 @@ Package.resolved
 *.xcodeproj
 *.xcworkspace
 DerivedData/
+dist/
 
 # macOS
 .DS_Store
@@ -22,6 +23,7 @@ downloads/
 *.tar.gz
 *.tar.xz
 *.tar
+*.zip
 *.dmg
 *.pkg
 D3DMetal*

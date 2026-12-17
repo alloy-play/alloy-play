@@ -231,6 +231,41 @@ struct StandaloneTestRunner {
         let reporterParsed = SystemTelemetrySampler.parseWineProcessList(reporterPS)
         expect(reporterParsed.games.isEmpty, "Telemetry parser ignores steamerrorreporter64.exe")
 
+        // 11. Remote CDN default & GitHub Releases update checker
+        let defaultClient = RuntimeCatalogClient(environment: [:])
+        expect(
+            defaultClient.catalogURL?.absoluteString == "https://raw.githubusercontent.com/alloy-play/alloy-play/main/cdn/catalog.json",
+            "Default RuntimeCatalogClient points to alloy-play/alloy-play remote CDN catalog"
+        )
+        let offlineClient = RuntimeCatalogClient(environment: ["ALLOYPLAY_OFFLINE_CATALOG": "1"])
+        expect(offlineClient.catalogURL == nil, "ALLOYPLAY_OFFLINE_CATALOG=1 skips remote fetch")
+
+        expect(AppUpdateChecker.isNewerVersion("v0.2.0", than: "0.1.0"), "Semver detects newer minor release")
+        expect(AppUpdateChecker.isNewerVersion("0.1.1", than: "0.1.0"), "Semver detects newer patch release")
+        expect(!AppUpdateChecker.isNewerVersion("v0.1.0", than: "0.1.0"), "Semver treats equal version as up to date")
+        expect(!AppUpdateChecker.isNewerVersion("0.0.9", than: "0.1.0"), "Semver ignores older release")
+
+        let sampleReleaseJSON = """
+        {
+          "tag_name": "v0.2.0",
+          "html_url": "https://github.com/alloy-play/alloy-play/releases/tag/v0.2.0",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {
+              "name": "AlloyPlay-arm64.dmg",
+              "browser_download_url": "https://github.com/alloy-play/alloy-play/releases/download/v0.2.0/AlloyPlay-arm64.dmg"
+            }
+          ]
+        }
+        """.data(using: .utf8)!
+        let parsedRelease = try? AppUpdateChecker.parseLatestRelease(from: sampleReleaseJSON, currentVersion: "0.1.0")
+        expect(parsedRelease?.version == "0.2.0", "UpdateChecker parses newer GitHub release version")
+        expect(
+            parsedRelease?.dmgDownloadURL?.lastPathComponent == "AlloyPlay-arm64.dmg",
+            "UpdateChecker extracts DMG asset download URL"
+        )
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)
