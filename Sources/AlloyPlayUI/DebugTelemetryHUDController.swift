@@ -289,9 +289,13 @@ struct DebugTelemetryHUDView: View {
         }
         .padding(12)
         .frame(width: 324)
+        .background(
+            BehindWindowBlurView(appearance: state.appearance, alpha: 0.84)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        )
         .liquidGlassSurface(
             cornerRadius: 16,
-            tint: p.isDark ? Color.black.opacity(0.12) : Color.white.opacity(0.16)
+            tint: p.isDark ? Color.black.opacity(0.24) : Color.white.opacity(0.26)
         )
         .background(WindowTransparencyConfigurator(appearance: state.appearance))
         .applyAppAppearance(state.appearance)

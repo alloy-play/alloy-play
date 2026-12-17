@@ -105,16 +105,22 @@ public struct WindowTransparencyConfigurator: NSViewRepresentable {
     }
 }
 
-/// Transparent behind-window blur material so the desktop/wallpaper shows cleanly through.
-private struct BehindWindowBlurView: NSViewRepresentable {
+/// Transparent behind-window blur material so the desktop/wallpaper shows softly blurred through.
+struct BehindWindowBlurView: NSViewRepresentable {
     let appearance: AppAppearance
+    let alpha: CGFloat
+
+    init(appearance: AppAppearance, alpha: CGFloat = 0.88) {
+        self.appearance = appearance
+        self.alpha = alpha
+    }
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.blendingMode = .behindWindow
         view.material = .hudWindow
         view.state = .active
-        view.alphaValue = 0.58
+        view.alphaValue = alpha
         view.appearance = nsAppearance(for: appearance)
         return view
     }
@@ -123,12 +129,13 @@ private struct BehindWindowBlurView: NSViewRepresentable {
         nsView.blendingMode = .behindWindow
         nsView.material = .hudWindow
         nsView.state = .active
-        nsView.alphaValue = 0.58
+        nsView.alphaValue = alpha
         nsView.appearance = nsAppearance(for: appearance)
     }
 }
 
-/// Transparent Liquid Glass window backdrop that adapts seamlessly between Dark Mode and Light Mode.
+/// Frosted translucent Liquid Glass window backdrop: softly blurs behind-window content
+/// with moderate opacity so text stays sharp in both Dark Mode and Light Mode.
 struct LiquidGlassBackdrop: View {
     let appearance: AppAppearance
     @Environment(\.colorScheme) private var colorScheme
@@ -141,11 +148,10 @@ struct LiquidGlassBackdrop: View {
         ZStack {
             BehindWindowBlurView(appearance: appearance)
 
-            // Subtle adaptive veil keeps Light Mode text crisp while preserving see-through transparency.
             if colorScheme == .dark {
-                Color.black.opacity(0.18)
+                Color.black.opacity(0.24)
             } else {
-                Color.white.opacity(0.30)
+                Color.white.opacity(0.26)
             }
         }
         .ignoresSafeArea()
@@ -169,12 +175,12 @@ public struct TransparentGlassButtonStyle: ButtonStyle {
         let shapeRadius = cornerRadius
         let tintColor = tint
         let fillOpacity: Double = configuration.isPressed
-            ? (colorScheme == .dark ? 0.18 : 0.22)
-            : (colorScheme == .dark ? 0.04 : 0.08)
+            ? (colorScheme == .dark ? 0.30 : 0.34)
+            : (colorScheme == .dark ? 0.16 : 0.22)
         let defaultTint = colorScheme == .dark
             ? Color.white.opacity(fillOpacity)
-            : Color.white.opacity(fillOpacity)
-        let appliedTint = (tintColor ?? defaultTint).opacity(tintColor != nil ? fillOpacity + 0.06 : 1.0)
+            : Color.white.opacity(fillOpacity + 0.12)
+        let appliedTint = (tintColor ?? defaultTint).opacity(tintColor != nil ? fillOpacity + 0.10 : 1.0)
 
         configuration.label
             .padding(.horizontal, 12)
@@ -204,7 +210,7 @@ private struct ClearGlassShapeModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             let base: Glass = {
-                var g = Glass.clear
+                var g = Glass.regular
                 if let tint {
                     g = g.tint(tint)
                 }
@@ -297,15 +303,15 @@ private struct TransparentGlassSurfaceModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let fallbackTint = colorScheme == .dark
-            ? Color.black.opacity(0.10)
-            : Color.white.opacity(0.14)
+            ? Color.black.opacity(0.24)
+            : Color.white.opacity(0.32)
         let border = colorScheme == .dark
             ? Color.white.opacity(0.22)
             : Color.black.opacity(0.14)
 
         if #available(macOS 26.0, *) {
             let base: Glass = {
-                var g = Glass.clear.tint(tint ?? fallbackTint)
+                var g = Glass.regular.tint(tint ?? fallbackTint)
                 if interactive {
                     g = g.interactive()
                 }
@@ -335,15 +341,15 @@ private struct TransparentGlassCapsuleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let fallbackTint = colorScheme == .dark
-            ? Color.white.opacity(0.03)
-            : Color.white.opacity(0.12)
+            ? Color.white.opacity(0.08)
+            : Color.white.opacity(0.22)
         let border = colorScheme == .dark
             ? Color.white.opacity(0.20)
             : Color.black.opacity(0.14)
 
         if #available(macOS 26.0, *) {
             let base: Glass = {
-                var g = Glass.clear.tint(tint ?? fallbackTint)
+                var g = Glass.regular.tint(tint ?? fallbackTint)
                 if interactive {
                     g = g.interactive()
                 }
