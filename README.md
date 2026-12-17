@@ -14,6 +14,18 @@
   <a href="LICENSE">GPL-3.0 License</a>
 </p>
 
+<p align="center">
+  <strong>English</strong> ·
+  <a href="docs/README.zh-CN.md">简体中文</a> ·
+  <a href="docs/README.zh-TW.md">繁體中文</a> ·
+  <a href="docs/README.vi.md">Tiếng Việt</a> ·
+  <a href="docs/README.es.md">Español</a>
+</p>
+
+<p align="center">
+  <img src="Assets/screenshots/alloyplay-debug-hud.png" alt="AlloyPlay Gaming Mode with Live Apple Silicon Debug Telemetry HUD" width="880" />
+</p>
+
 Instead of being a thin launcher wrapper, **AlloyPlay** orchestrates the real **Windows Steam Client** (`-gamepadui`) and Windows PC games on Apple Silicon Macs through an automated, zero-script compatibility and telemetry pipeline:
 
 ```text
@@ -31,6 +43,7 @@ Windows Game / Steam Client (.exe)
 
 ## Table of Contents
 
+- [Screenshots](#screenshots)
 - [Highlights](#highlights)
 - [System Requirements](#system-requirements)
 - [Quick Start](#quick-start)
@@ -44,9 +57,21 @@ Windows Game / Steam Client (.exe)
 - [CLI Reference (`alloyplay`)](#cli-reference-alloyplay)
 - [Configuration & Data Layout](#configuration--data-layout)
 - [Repository Structure](#repository-structure)
-- [Legal & Binary Policy](#legal--binary-policy)
+- [Legal, License & Binary Policy](#legal-license--binary-policy)
 - [Troubleshooting & Known Limitations](#troubleshooting--known-limitations)
 - [Roadmap](#roadmap)
+
+---
+
+## Screenshots
+
+| Dark Mode (Liquid Glass) | Light Mode (Liquid Glass) |
+| :---: | :---: |
+| ![AlloyPlay Dark Mode](Assets/screenshots/alloyplay-dark.png) | ![AlloyPlay Light Mode](Assets/screenshots/alloyplay-light.png) |
+
+| Live Apple Silicon Telemetry HUD (`Debug HUD ON` + Metal FPS HUD) |
+| :---: |
+| ![AlloyPlay Debug Telemetry HUD](Assets/screenshots/alloyplay-debug-hud.png) |
 
 ---
 
