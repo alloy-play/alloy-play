@@ -434,7 +434,7 @@ public struct RuntimeBootstrapper: Sendable {
     }
 }
 
-private final class DownloadSessionRunner: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+final class DownloadSessionRunner: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let onProgress: @Sendable (Int64, Int64?) -> Void
     private let lock = NSLock()
     private var lastReportedBytes: Int64 = 0

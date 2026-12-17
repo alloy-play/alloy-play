@@ -79,6 +79,43 @@ public struct WineProcessRunner: Sendable {
         )
     }
 
+    /// Spawns a Wine process asynchronously (for GUI apps such as Steam Client `-gamepadui`)
+    /// without blocking the caller, returning the live Process handle.
+    @discardableResult
+    public func spawnWine(
+        prefixName: String = "default",
+        arguments: [String],
+        options: LaunchOptions = LaunchOptions(),
+        workingDirectory: URL? = nil
+    ) throws -> Process {
+        let manifest = try loadManifest()
+        guard FileManager.default.isExecutableFile(atPath: manifest.wineBinaryPath) else {
+            throw AlloyPlayError.wineBinaryNotFound(manifest.wineBinaryPath)
+        }
+
+        let prefixURL = paths.prefixDirectory(named: prefixName)
+        let moltenVKICD = findMoltenVKICD(manifest: manifest)
+        let d3dMetalDir = AlloyPlayPaths.detectLocalD3DMetalLibrary()?.deletingLastPathComponent().path
+
+        let environment = envBuilder.buildEnvironment(
+            manifest: manifest,
+            prefixURL: prefixURL,
+            options: options,
+            moltenVKICDPath: moltenVKICD,
+            d3dMetalLibraryPath: d3dMetalDir
+        )
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: manifest.wineBinaryPath)
+        process.arguments = arguments
+        process.environment = environment
+        if let workingDirectory {
+            process.currentDirectoryURL = workingDirectory
+        }
+        try process.run()
+        return process
+    }
+
     public func killPrefix(prefixName: String = "default") throws -> ProcessResult {
         let manifest = try loadManifest()
         guard !manifest.wineserverBinaryPath.isEmpty,

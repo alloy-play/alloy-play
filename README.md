@@ -41,20 +41,21 @@ AlloyPlay/
     └── AlloyPlayCoreTests/  # Unit tests for core orchestration & CDN catalog logic
 ```
 
-## Quick Start (Milestone 1 — Local Staging)
+## Quick Start (Milestone 1 + 2 — Local Staging)
 
 ```bash
-# 1. Build AlloyPlayCore, AlloyPlayUI, AlloyPlayApp, AlloyPlayCLI and run unit tests
+# 1. Build AlloyPlayCore, AlloyPlayUI, AlloyPlay.app, AlloyPlayCLI and run unit tests
 ./scripts/build_local.sh --test
 
-# 2. Launch the desktop app (automatically fetches runtime from CDN on first launch)
-./.build/local/AlloyPlayApp
+# 2. Launch the desktop app (automatically fetches runtime from CDN on first launch, then install/launch Steam -gamepadui)
+open ./.build/local/AlloyPlay.app
 
-# Or operate via CLI (auto-fetches from CDN if missing):
+# Or operate via CLI:
 ./.build/local/alloyplay catalog
 ./.build/local/alloyplay bootstrap
+./.build/local/alloyplay steam install
+./.build/local/alloyplay steam launch --backend dxmt --hud
 ./.build/local/alloyplay doctor
-./.build/local/alloyplay run -- cmd /c ver
 ```
 
 ## Roadmap

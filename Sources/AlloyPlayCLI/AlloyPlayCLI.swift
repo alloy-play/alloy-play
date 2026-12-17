@@ -23,8 +23,12 @@ struct AlloyPlayCLI {
         let bootstrapper = RuntimeBootstrapper(paths: paths)
         let runner = WineProcessRunner(paths: paths)
         let prefixManager = PrefixManager(paths: paths, runner: runner)
+        let steamManager = SteamManager(paths: paths, runner: runner)
 
         switch command {
+        case "steam":
+            try await handleSteam(Array(arguments.dropFirst()), steamManager: steamManager)
+
         case "catalog":
             let resolution = await RuntimeCatalogClient().resolveCatalog()
             switch resolution.source {
@@ -100,6 +104,74 @@ struct AlloyPlayCLI {
         default:
             fputs("Unknown command: \(command)\n", stderr)
             printUsage()
+            exit(2)
+        }
+    }
+
+    static func handleSteam(_ args: [String], steamManager: SteamManager) async throws {
+        guard let sub = args.first else {
+            print("Usage: alloyplay steam <status|install|launch|games> [--prefix name] [--backend dxmt|dxvk|d3dmetal|wined3d] [--hud] [--desktop] [--gpu-cef]")
+            return
+        }
+        let rest = Array(args.dropFirst())
+        let prefixName = parseOption("--prefix", in: rest) ?? "default"
+
+        switch sub {
+        case "status":
+            let st = steamManager.status(inPrefix: prefixName)
+            print("Steam Prefix:     \(st.prefixName)")
+            print("Installed:        \(st.isInstalled ? "yes" : "no")")
+            print("Executable:       \(st.executablePath)")
+            print("Installed Games:  \(st.installedGames.count)")
+
+        case "install":
+            let force = rest.contains("--force")
+            let st = try await steamManager.installSteam(inPrefix: prefixName, forceReinstall: force) { progress in
+                let pct = Int((progress.fractionCompleted * 100).rounded())
+                print("[\(String(format: "%3d", pct))%] \(progress.message)")
+                fflush(stdout)
+            }
+            print("Steam ready at \(st.executablePath)")
+
+        case "launch":
+            let backendRaw = parseOption("--backend", in: rest) ?? "dxmt"
+            guard let backend = GraphicsBackend(rawValue: backendRaw) else {
+                fputs("Invalid backend '\(backendRaw)'. Choose: dxmt, dxvk, d3dmetal, wined3d\n", stderr)
+                exit(2)
+            }
+            let options = SteamLaunchOptions(
+                gamepadUI: !rest.contains("--desktop"),
+                disableCEFSandbox: true,
+                disableCEFGPU: !rest.contains("--gpu-cef"),
+                backend: backend,
+                enableMetalHUD: rest.contains("--hud")
+            )
+            if !steamManager.isSteamInstalled(inPrefix: prefixName) {
+                print("Steam is not installed in prefix '\(prefixName)' — installing automatically from Valve CDN...")
+                _ = try await steamManager.installSteam(inPrefix: prefixName) { progress in
+                    let pct = Int((progress.fractionCompleted * 100).rounded())
+                    print("[\(String(format: "%3d", pct))%] \(progress.message)")
+                    fflush(stdout)
+                }
+            }
+            let process = try steamManager.launchSteam(inPrefix: prefixName, options: options)
+            print("Launched Steam (PID \(process.processIdentifier)) with args: \(options.buildSteamArguments().joined(separator: " "))")
+            if rest.contains("--wait") {
+                process.waitUntilExit()
+            }
+
+        case "games":
+            let st = steamManager.status(inPrefix: prefixName)
+            if st.installedGames.isEmpty {
+                print("No Steam games found in \(st.steamAppsPath)")
+            } else {
+                for game in st.installedGames {
+                    print("- [\(game.appID)] \(game.name) (\(game.installDir))")
+                }
+            }
+
+        default:
+            fputs("Unknown steam subcommand: \(sub)\n", stderr)
             exit(2)
         }
     }
@@ -237,12 +309,17 @@ struct AlloyPlayCLI {
 
     static func printUsage() {
         print("""
-        AlloyPlay CLI (Milestone 1 — Core Runner & Auto CDN Bootstrap)
+        AlloyPlay CLI (Milestone 2 — Core Runner, Auto CDN Bootstrap & Steam Integration)
 
         Commands:
           catalog                                   Show resolved CDN runtime catalog URLs
           bootstrap [--force] [--skip-dxvk] [--skip-moltenvk] [--no-prefix]
                                                     Auto-fetch Wine/DXMT/DXVK/MoltenVK from CDN & init prefix
+          steam status [--prefix name]              Show Steam installation status & game count
+          steam install [--prefix name] [--force]   Fetch SteamSetup.exe from Valve CDN & install silently
+          steam launch [--prefix name] [--backend <backend>] [--hud] [--desktop] [--gpu-cef] [--wait]
+                                                    Launch real Windows Steam Client (-gamepadui by default)
+          steam games [--prefix name]               List installed Steam games parsed from .acf manifests
           doctor                                    Check Rosetta 2, Wine, DXMT, and prefix health
           status                                    Show installed runtime versions and prefixes
           prefix list                               List initialized Wine prefixes

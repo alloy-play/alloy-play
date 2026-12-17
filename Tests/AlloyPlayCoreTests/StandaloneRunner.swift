@@ -111,6 +111,18 @@ struct StandaloneTestRunner {
         let badHash = (try? RuntimeBootstrapper.verifySHA256(of: tmpFile, expectedHex: "deadbeef")) == false
         expect(okHash && badHash, "RuntimeBootstrapper.verifySHA256 validates digests accurately")
 
+        // 7. SteamLaunchOptions & SteamManager path resolution
+        let steamDefaults = SteamLaunchOptions()
+        expect(
+            steamDefaults.buildSteamArguments() == ["-gamepadui", "-no-cef-sandbox", "-cef-disable-gpu"],
+            "SteamLaunchOptions builds -gamepadui + CEF compatibility flags"
+        )
+        let steamManager = SteamManager(paths: AlloyPlayPaths(environment: ["ALLOYPLAY_HOME": "/tmp/alloyplay-steam"]))
+        expect(
+            steamManager.steamExecutableURL(inPrefix: "default").path.hasSuffix("drive_c/Program Files (x86)/Steam/steam.exe"),
+            "SteamManager resolves drive_c/Program Files (x86)/Steam/steam.exe"
+        )
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)

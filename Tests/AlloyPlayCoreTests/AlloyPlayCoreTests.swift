@@ -124,4 +124,25 @@ final class AlloyPlayCoreTests: XCTestCase {
         XCTAssertTrue(try RuntimeBootstrapper.verifySHA256(of: tmp, expectedHex: expected))
         XCTAssertFalse(try RuntimeBootstrapper.verifySHA256(of: tmp, expectedHex: "0000"))
     }
+
+    func testSteamLaunchOptionsBuildsGamepadUIAndCEFFlags() {
+        let defaults = SteamLaunchOptions()
+        XCTAssertEqual(defaults.buildSteamArguments(), ["-gamepadui", "-no-cef-sandbox", "-cef-disable-gpu"])
+
+        let desktop = SteamLaunchOptions(gamepadUI: false, disableCEFSandbox: true, disableCEFGPU: false, extraSteamArgs: ["-silent"])
+        XCTAssertEqual(desktop.buildSteamArguments(), ["-no-cef-sandbox", "-silent"])
+    }
+
+    func testSteamManagerResolvesExpectedPrefixPaths() {
+        let paths = AlloyPlayPaths(environment: ["ALLOYPLAY_HOME": "/tmp/alloyplay-steam-test"])
+        let manager = SteamManager(paths: paths)
+        XCTAssertEqual(
+            manager.steamExecutableURL(inPrefix: "default").path,
+            "/tmp/alloyplay-steam-test/prefixes/default/drive_c/Program Files (x86)/Steam/steam.exe"
+        )
+        XCTAssertEqual(
+            manager.steamAppsURL(inPrefix: "default").path,
+            "/tmp/alloyplay-steam-test/prefixes/default/drive_c/Program Files (x86)/Steam/steamapps"
+        )
+    }
 }
