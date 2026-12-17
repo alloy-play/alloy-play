@@ -44,15 +44,17 @@ public struct SteamLaunchOptions: Sendable, Equatable {
     public var backend: GraphicsBackend
     public var enableMetalHUD: Bool
     public var fpsCap: Int?
+    public var metalFXScale: Double?
     public var extraSteamArgs: [String]
 
     public init(
-        gamepadUI: Bool = true,
+        gamepadUI: Bool = false,
         disableCEFSandbox: Bool = true,
-        disableCEFGPU: Bool = false,
+        disableCEFGPU: Bool = true,
         backend: GraphicsBackend = .dxmt,
         enableMetalHUD: Bool = false,
         fpsCap: Int? = nil,
+        metalFXScale: Double? = nil,
         extraSteamArgs: [String] = []
     ) {
         self.gamepadUI = gamepadUI
@@ -61,6 +63,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
         self.backend = backend
         self.enableMetalHUD = enableMetalHUD
         self.fpsCap = fpsCap
+        self.metalFXScale = metalFXScale
         self.extraSteamArgs = extraSteamArgs
     }
 
@@ -444,6 +447,7 @@ public struct SteamManager: Sendable {
             enableMetalHUD: options.enableMetalHUD,
             enableMsync: true,
             fpsCap: options.fpsCap,
+            metalFXScale: options.metalFXScale,
             extraEnvironment: extraEnv
         )
 
@@ -501,7 +505,10 @@ public struct SteamManager: Sendable {
         inPrefix prefixName: String = "default",
         profile: GameLaunchProfile,
         compat: GameCompatibilityReport?,
-        debugMode: Bool
+        debugMode: Bool,
+        steamMode: SteamMode = .desktop,
+        fpsCap: Int? = nil,
+        metalFXScale: Double? = nil
     ) throws -> GameLaunchResult {
         let exeURL = steamExecutableURL(inPrefix: prefixName)
         guard FileManager.default.fileExists(atPath: exeURL.path) else {
@@ -519,7 +526,11 @@ public struct SteamManager: Sendable {
 
         var steamArgs: [String] = []
         if !steamAlreadyRunning {
-            steamArgs.append(contentsOf: ["-gamepadui", "-no-cef-sandbox"])
+            if steamMode == .bigPicture {
+                steamArgs.append(contentsOf: ["-gamepadui", "-no-cef-sandbox"])
+            } else {
+                steamArgs.append(contentsOf: ["-no-cef-sandbox", "-cef-disable-gpu"])
+            }
         }
         steamArgs.append("-applaunch")
         steamArgs.append(String(appID))
@@ -534,6 +545,8 @@ public struct SteamManager: Sendable {
             backend: profile.backend,
             enableMetalHUD: enableHUD,
             enableMsync: true,
+            fpsCap: fpsCap,
+            metalFXScale: metalFXScale,
             extraEnvironment: extraEnv
         )
 

@@ -22,6 +22,7 @@ public struct LaunchOptions: Sendable, Equatable {
     public var enableEsync: Bool
     public var enableMsync: Bool
     public var fpsCap: Int?
+    public var metalFXScale: Double?
     public var extraEnvironment: [String: String]
 
     public init(
@@ -30,6 +31,7 @@ public struct LaunchOptions: Sendable, Equatable {
         enableEsync: Bool = false,
         enableMsync: Bool = true,
         fpsCap: Int? = nil,
+        metalFXScale: Double? = nil,
         extraEnvironment: [String: String] = [:]
     ) {
         self.backend = backend
@@ -37,6 +39,7 @@ public struct LaunchOptions: Sendable, Equatable {
         self.enableEsync = enableEsync
         self.enableMsync = enableMsync
         self.fpsCap = fpsCap
+        self.metalFXScale = metalFXScale
         self.extraEnvironment = extraEnvironment
     }
 }
@@ -122,10 +125,23 @@ public struct RuntimeEnvironmentBuilder: Sendable {
                     "winemetal=b"
                 ])
             }
+            var dxmtConfigParts: [String] = []
             if let fpsCap = options.fpsCap, fpsCap > 0 {
-                env["DXMT_CONFIG"] = "d3d11.preferredMaxFrameRate=\(fpsCap)"
+                dxmtConfigParts.append("d3d11.preferredMaxFrameRate=\(fpsCap)")
             } else {
-                env["DXMT_CONFIG"] = env["DXMT_CONFIG"] ?? "d3d11.preferredMaxFrameRate=120"
+                dxmtConfigParts.append("d3d11.preferredMaxFrameRate=0")
+            }
+            if let scale = options.metalFXScale, scale > 1.0 {
+                env["DXMT_METALFX_SPATIAL_SWAPCHAIN"] = "1"
+                let formattedScale = String(format: "%.1f", scale)
+                dxmtConfigParts.append("d3d11.metalSpatialUpscaleFactor=\(formattedScale)")
+            } else {
+                env.removeValue(forKey: "DXMT_METALFX_SPATIAL_SWAPCHAIN")
+            }
+            if let existingConfig = env["DXMT_CONFIG"], !existingConfig.isEmpty {
+                env["DXMT_CONFIG"] = "\(existingConfig);\(dxmtConfigParts.joined(separator: ";"))"
+            } else {
+                env["DXMT_CONFIG"] = dxmtConfigParts.joined(separator: ";")
             }
             env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
             env["MVK_CONFIG_RESUME_LOST_DEVICE"] = "1"

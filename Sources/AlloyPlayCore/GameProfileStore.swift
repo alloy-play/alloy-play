@@ -52,6 +52,33 @@ public enum FPSCap: Int, Codable, CaseIterable, Sendable, Equatable {
     }
 }
 
+public enum SteamMode: String, Codable, CaseIterable, Sendable, Equatable {
+    case desktop
+    case bigPicture
+}
+
+public enum MetalFXMode: String, Codable, CaseIterable, Sendable, Equatable {
+    case off
+    case quality
+    case performance
+
+    public var upscaleFactor: Double? {
+        switch self {
+        case .off: return nil
+        case .quality: return 1.5
+        case .performance: return 2.0
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .off: return "Off"
+        case .quality: return "1.5×"
+        case .performance: return "2.0×"
+        }
+    }
+}
+
 public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     public var debugMode: Bool
     public var hudCorner: HUDCorner
@@ -61,6 +88,8 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     public var appearance: AppAppearance
     public var language: AppLanguage
     public var fpsCap: FPSCap
+    public var steamMode: SteamMode
+    public var metalFX: MetalFXMode
 
     public init(
         debugMode: Bool = false,
@@ -70,7 +99,9 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         enableMetalHUD: Bool = false,
         appearance: AppAppearance = .dark,
         language: AppLanguage = .en,
-        fpsCap: FPSCap = .fps60
+        fpsCap: FPSCap = .unlimited,
+        steamMode: SteamMode = .desktop,
+        metalFX: MetalFXMode = .quality
     ) {
         self.debugMode = debugMode
         self.hudCorner = hudCorner
@@ -80,6 +111,8 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         self.appearance = appearance
         self.language = language
         self.fpsCap = fpsCap
+        self.steamMode = steamMode
+        self.metalFX = metalFX
     }
 
     public var effectiveMetalHUD: Bool {
@@ -87,7 +120,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD, appearance, language, fpsCap
+        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD, appearance, language, fpsCap, steamMode, metalFX
     }
 
     public init(from decoder: Decoder) throws {
@@ -99,7 +132,9 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         self.enableMetalHUD = try c.decodeIfPresent(Bool.self, forKey: .enableMetalHUD) ?? false
         self.appearance = try c.decodeIfPresent(AppAppearance.self, forKey: .appearance) ?? .dark
         self.language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .en
-        self.fpsCap = try c.decodeIfPresent(FPSCap.self, forKey: .fpsCap) ?? .fps60
+        self.fpsCap = try c.decodeIfPresent(FPSCap.self, forKey: .fpsCap) ?? .unlimited
+        self.steamMode = try c.decodeIfPresent(SteamMode.self, forKey: .steamMode) ?? .desktop
+        self.metalFX = try c.decodeIfPresent(MetalFXMode.self, forKey: .metalFX) ?? .quality
     }
 
     public static func environmentRequestsDebugMode(

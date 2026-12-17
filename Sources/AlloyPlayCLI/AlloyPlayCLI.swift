@@ -189,17 +189,55 @@ struct AlloyPlayCLI {
             print("Steam ready at \(st.executablePath)")
 
         case "launch":
-            let backendRaw = parseOption("--backend", in: rest) ?? "dxmt"
+            let store = GameProfileStore()
+            let saved = store.loadSettings()
+            let backendRaw = parseOption("--backend", in: rest) ?? saved.defaultBackend.rawValue
             guard let backend = GraphicsBackend(rawValue: backendRaw) else {
                 fputs("Invalid backend '\(backendRaw)'. Choose: dxmt, dxvk, d3dmetal, wined3d\n", stderr)
                 exit(2)
             }
+            let useBigPicture: Bool
+            if rest.contains("--big-picture") || rest.contains("--gamepadui") {
+                useBigPicture = true
+            } else if rest.contains("--desktop") {
+                useBigPicture = false
+            } else {
+                useBigPicture = saved.steamMode == .bigPicture
+            }
+            let disableCEFGPU: Bool
+            if rest.contains("--gpu-cef") {
+                disableCEFGPU = false
+            } else if rest.contains("--no-gpu-cef") {
+                disableCEFGPU = true
+            } else {
+                disableCEFGPU = !useBigPicture
+            }
+            let metalFXScale: Double?
+            if let fxRaw = parseOption("--metalfx", in: rest)?.lowercased() {
+                if fxRaw == "off" || fxRaw == "0" {
+                    metalFXScale = nil
+                } else if let factor = Double(fxRaw), factor > 1.0 {
+                    metalFXScale = factor
+                } else {
+                    metalFXScale = MetalFXMode.quality.upscaleFactor
+                }
+            } else {
+                metalFXScale = saved.metalFX.upscaleFactor
+            }
+            let fpsCap: Int?
+            if let capRaw = parseOption("--fps-cap", in: rest), let parsed = Int(capRaw) {
+                fpsCap = parsed > 0 ? parsed : nil
+            } else {
+                fpsCap = saved.fpsCap.optionalValue
+            }
             let options = SteamLaunchOptions(
-                gamepadUI: !rest.contains("--desktop"),
+                gamepadUI: useBigPicture,
                 disableCEFSandbox: true,
-                disableCEFGPU: rest.contains("--no-gpu-cef"),
+                disableCEFGPU: disableCEFGPU,
                 backend: backend,
-                enableMetalHUD: rest.contains("--hud")
+                enableMetalHUD: rest.contains("--hud") || saved.effectiveMetalHUD,
+                fpsCap: fpsCap,
+                metalFXScale: metalFXScale
             )
             if !steamManager.isSteamInstalled(inPrefix: prefixName) {
                 print("Steam is not installed in prefix '\(prefixName)' — installing automatically from Valve CDN...")
@@ -210,7 +248,8 @@ struct AlloyPlayCLI {
                 }
             }
             let process = try steamManager.launchSteam(inPrefix: prefixName, options: options)
-            print("Launched Steam (PID \(process.processIdentifier)) with args: \(options.buildSteamArguments().joined(separator: " "))")
+            let fxDesc = metalFXScale.map { String(format: "%.1fx", $0) } ?? "off"
+            print("Launched Steam (PID \(process.processIdentifier)) | backend: \(backend.rawValue) | metalFX: \(fxDesc) | args: \(options.buildSteamArguments().joined(separator: " "))")
             if rest.contains("--wait") {
                 process.waitUntilExit()
             }
@@ -242,7 +281,10 @@ struct AlloyPlayCLI {
                 inPrefix: prefixName,
                 profile: profile,
                 compat: match?.compat,
-                debugMode: debugMode
+                debugMode: debugMode,
+                steamMode: settings.steamMode,
+                fpsCap: settings.fpsCap.optionalValue,
+                metalFXScale: settings.metalFX.upscaleFactor
             )
             let flags = result.appliedArguments.isEmpty ? "(none)" : result.appliedArguments.joined(separator: " ")
             print("Launched AppID \(appID) via \(result.backend.rawValue.uppercased()) | flags: \(flags) | Metal HUD: \(result.metalHUDEnabled ? "ON" : "OFF")")
@@ -397,8 +439,8 @@ struct AlloyPlayCLI {
           debug <on|off|status>                     Toggle persisted Debug Mode flag (corner HUD + Metal FPS HUD)
           steam status [--prefix name]              Show Steam installation status & game count
           steam install [--prefix name] [--force]   Fetch SteamSetup.exe from Valve CDN & install silently
-          steam launch [--prefix name] [--backend <backend>] [--hud] [--desktop] [--gpu-cef] [--wait]
-                                                    Launch real Windows Steam Client (-gamepadui by default)
+          steam launch [--prefix name] [--backend <backend>] [--hud] [--desktop|--big-picture] [--metalfx off|1.5|2.0] [--fps-cap N] [--wait]
+                                                    Launch Windows Steam Client (lightweight Desktop + MetalFX by default)
           steam launch-game <appID> [--prefix name] [--debug]
                                                     Launch a Steam game with Auto-Compat flags & Metal HUD
           steam games [--prefix name]               List installed Steam games parsed from .acf manifests

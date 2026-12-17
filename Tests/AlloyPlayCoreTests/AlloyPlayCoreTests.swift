@@ -127,12 +127,34 @@ final class AlloyPlayCoreTests: XCTestCase {
         XCTAssertFalse(try RuntimeBootstrapper.verifySHA256(of: tmp, expectedHex: "0000"))
     }
 
-    func testSteamLaunchOptionsBuildsGamepadUIAndCEFFlags() {
+    func testSteamLaunchOptionsBuildsLightweightDesktopAndBigPictureFlags() {
         let defaults = SteamLaunchOptions()
-        XCTAssertEqual(defaults.buildSteamArguments(), ["-gamepadui", "-no-cef-sandbox"])
+        XCTAssertEqual(defaults.buildSteamArguments(), ["-no-cef-sandbox", "-cef-disable-gpu"])
+
+        let bigPicture = SteamLaunchOptions(gamepadUI: true, disableCEFSandbox: true, disableCEFGPU: false)
+        XCTAssertEqual(bigPicture.buildSteamArguments(), ["-gamepadui", "-no-cef-sandbox"])
 
         let safeCEF = SteamLaunchOptions(gamepadUI: false, disableCEFSandbox: true, disableCEFGPU: true, extraSteamArgs: ["-silent"])
         XCTAssertEqual(safeCEF.buildSteamArguments(), ["-no-cef-sandbox", "-cef-disable-gpu", "-silent"])
+    }
+
+    func testEnvironmentBuilderConfiguresMetalFXSpatialUpscaling() {
+        let manifest = RuntimeManifest(
+            installedAt: "2026-12-17T00:00:00Z",
+            wineVersion: "staging-11.23",
+            dxmtVersion: "v0.81",
+            wineBinaryPath: "/tmp/runtime/wine/bin/wine",
+            wineserverBinaryPath: "/tmp/runtime/wine/bin/wineserver",
+            dxmtRootPath: "/tmp/runtime/dxmt"
+        )
+        let env = RuntimeEnvironmentBuilder().buildEnvironment(
+            manifest: manifest,
+            prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
+            options: LaunchOptions(backend: .dxmt, fpsCap: nil, metalFXScale: 1.5),
+            baseEnvironment: [:]
+        )
+        XCTAssertEqual(env["DXMT_METALFX_SPATIAL_SWAPCHAIN"], "1")
+        XCTAssertEqual(env["DXMT_CONFIG"], "d3d11.preferredMaxFrameRate=0;d3d11.metalSpatialUpscaleFactor=1.5")
     }
 
     func testSteamManagerResolvesExpectedPrefixPaths() {

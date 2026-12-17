@@ -158,21 +158,25 @@ public final class AlloyPlayAppModel: ObservableObject {
         }
 
         do {
+            let useBigPicture = settings.steamMode == .bigPicture
             let options = SteamLaunchOptions(
-                gamepadUI: true,
+                gamepadUI: useBigPicture,
                 disableCEFSandbox: true,
-                disableCEFGPU: false,
+                disableCEFGPU: !useBigPicture,
                 backend: settings.defaultBackend,
                 enableMetalHUD: settings.effectiveMetalHUD,
-                fpsCap: settings.fpsCap.optionalValue
+                fpsCap: settings.fpsCap.optionalValue,
+                metalFXScale: settings.metalFX.upscaleFactor
             )
             let process = try steamManager.launchSteam(inPrefix: "default", options: options)
             isSteamRunning = true
             syncHUDState()
 
+            let modeLabel = useBigPicture ? "Steam Big Picture (-gamepadui)" : "Steam Desktop (Lightweight)"
+            let fxText = settings.metalFX == .off ? "" : " · MetalFX \(settings.metalFX.shortLabel)"
             let capText = settings.fpsCap == .unlimited ? "" : " · \(settings.fpsCap.rawValue) FPS"
             let hudText = settings.effectiveMetalHUD ? " · Metal HUD" : ""
-            statusBanner = "Steam Gaming Mode (-gamepadui) · \(settings.defaultBackend.rawValue.uppercased())\(capText)\(hudText)"
+            statusBanner = "\(modeLabel) · \(settings.defaultBackend.rawValue.uppercased())\(fxText)\(capText)\(hudText)"
 
             Task.detached { [weak self] in
                 for _ in 0..<15 {
@@ -288,6 +292,9 @@ public final class AlloyPlayAppModel: ObservableObject {
     private func syncHUDState() {
         debugHUDState.activeBackendLabel = settings.defaultBackend.rawValue.uppercased()
         var flagParts: [String] = []
+        if settings.defaultBackend == .dxmt, settings.metalFX != .off {
+            flagParts.append("MetalFX \(settings.metalFX.shortLabel)")
+        }
         if settings.autoSyncSteamLaunchOptions { flagParts.append("Auto-Compat") }
         if settings.fpsCap != .unlimited { flagParts.append("Cap \(settings.fpsCap.rawValue) FPS") }
         debugHUDState.activeFlagsLabel = flagParts.joined(separator: " · ")
@@ -451,7 +458,7 @@ public struct GamingModeRootView: View {
                     }
 
                     HStack(spacing: 10) {
-                        Text(s.t(.steamGamingMode))
+                        Text(model.settings.steamMode == .bigPicture ? s.t(.steamGamingMode) : s.t(.steamDesktopTitle))
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                             .foregroundStyle(p.primaryText)
 
@@ -471,7 +478,11 @@ public struct GamingModeRootView: View {
                         }
                     }
 
-                    Text(steamInstalled ? s.t(.steamSubtitleInstalled) : s.t(.steamSubtitleNotInstalled))
+                    Text(
+                        steamInstalled
+                            ? (model.settings.steamMode == .bigPicture ? s.t(.steamSubtitleInstalled) : s.t(.steamSubtitleDesktop))
+                            : s.t(.steamSubtitleNotInstalled)
+                    )
                         .font(.callout)
                         .foregroundStyle(p.secondaryText)
                         .multilineTextAlignment(.center)
@@ -480,13 +491,16 @@ public struct GamingModeRootView: View {
                 // Active global configuration summary pills
                 HStack(spacing: 8) {
                     statusPill(model.settings.defaultBackend.rawValue.uppercased(), color: p.accent)
+                    statusPill(
+                        model.settings.steamMode == .bigPicture ? s.t(.steamBigPicturePill) : s.t(.steamDesktopPill),
+                        color: p.info
+                    )
+                    if model.settings.defaultBackend == .dxmt, model.settings.metalFX != .off {
+                        statusPill("\(s.t(.metalFXBadge)) \(model.settings.metalFX.shortLabel)", color: p.positive)
+                    }
                     if model.settings.fpsCap != .unlimited {
                         statusPill("\(s.t(.fpsCapBadge)) \(model.settings.fpsCap.rawValue) FPS", color: p.info)
                     }
-                    statusPill(
-                        model.settings.autoSyncSteamLaunchOptions ? s.t(.autoCompatOn) : s.t(.autoCompatOff),
-                        color: model.settings.autoSyncSteamLaunchOptions ? p.positive : p.secondaryText
-                    )
                     if model.settings.effectiveMetalHUD {
                         statusPill(s.t(.metalFPSHUDOn), color: p.positive)
                     }
@@ -774,6 +788,8 @@ private final class GlobalSettingsDraft: ObservableObject {
     @Published var appearance: AppAppearance
     @Published var language: AppLanguage
     @Published var fpsCap: FPSCap
+    @Published var steamMode: SteamMode
+    @Published var metalFX: MetalFXMode
 
     init(settings: AlloyPlaySettings) {
         self.defaultBackend = settings.defaultBackend
@@ -784,6 +800,8 @@ private final class GlobalSettingsDraft: ObservableObject {
         self.appearance = settings.appearance
         self.language = settings.language
         self.fpsCap = settings.fpsCap
+        self.steamMode = settings.steamMode
+        self.metalFX = settings.metalFX
     }
 
     func toSettings() -> AlloyPlaySettings {
@@ -795,7 +813,9 @@ private final class GlobalSettingsDraft: ObservableObject {
             enableMetalHUD: enableMetalHUD,
             appearance: appearance,
             language: language,
-            fpsCap: fpsCap
+            fpsCap: fpsCap,
+            steamMode: steamMode,
+            metalFX: metalFX
         )
     }
 }
@@ -877,6 +897,49 @@ private struct GlobalGameSettingsSheet: View {
                         .font(.caption)
                         .foregroundStyle(p.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+
+                // Steam Mode (Lightweight Desktop vs Big Picture)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.t(.steamModeTitle))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
+
+                    Picker("", selection: $draft.steamMode) {
+                        Text(s.t(.steamModeDesktop)).tag(SteamMode.desktop)
+                        Text(s.t(.steamModeBigPicture)).tag(SteamMode.bigPicture)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
+
+                    Text(draft.steamMode == .desktop ? s.t(.steamModeDesktopDesc) : s.t(.steamModeBigPictureDesc))
+                        .font(.caption)
+                        .foregroundStyle(p.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                // Apple MetalFX Upscaling (DXMT)
+                if draft.defaultBackend == .dxmt {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(s.t(.metalFXTitle))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
+
+                        Picker("", selection: $draft.metalFX) {
+                            Text(s.t(.metalFXOff)).tag(MetalFXMode.off)
+                            Text(s.t(.metalFXQuality)).tag(MetalFXMode.quality)
+                            Text(s.t(.metalFXPerformance)).tag(MetalFXMode.performance)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.segmented)
+                        .frame(maxWidth: .infinity)
+
+                        Text(s.t(.metalFXDesc))
+                            .font(.caption)
+                            .foregroundStyle(p.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
 
                 // Global FPS Cap (thermal control)
@@ -1008,7 +1071,7 @@ private struct GlobalGameSettingsSheet: View {
             }
             .padding(24)
         }
-        .frame(width: 550, height: 610)
+        .frame(width: 550, height: 670)
         .background(LiquidGlassBackdrop(appearance: draft.appearance))
         .background(WindowTransparencyConfigurator(appearance: draft.appearance))
         .applyAppAppearance(draft.appearance)

@@ -102,6 +102,21 @@ public struct AlloyPlayStrings: Sendable {
         case bannerForceStopped
         case bannerStoppingSteam
         case updateAvailable
+        case steamDesktopTitle
+        case steamSubtitleDesktop
+        case steamModeTitle
+        case steamModeDesktop
+        case steamModeBigPicture
+        case steamModeDesktopDesc
+        case steamModeBigPictureDesc
+        case steamDesktopPill
+        case steamBigPicturePill
+        case metalFXTitle
+        case metalFXOff
+        case metalFXQuality
+        case metalFXPerformance
+        case metalFXDesc
+        case metalFXBadge
     }
 
     private static let en: [Key: String] = [
@@ -175,7 +190,22 @@ public struct AlloyPlayStrings: Sendable {
         .bannerNoActiveGame: "No active Windows game process found.",
         .bannerForceStopped: "Force-stopped",
         .bannerStoppingSteam: "Stopping Steam & Wine processes...",
-        .updateAvailable: "Update"
+        .updateAvailable: "Update",
+        .steamDesktopTitle: "Steam",
+        .steamSubtitleDesktop: "Windows Steam Client · Lightweight Desktop",
+        .steamModeTitle: "Steam Mode",
+        .steamModeDesktop: "Desktop (Light)",
+        .steamModeBigPicture: "Big Picture",
+        .steamModeDesktopDesc: "Lightweight desktop Steam with minimal background GPU overhead (recommended on Mac).",
+        .steamModeBigPictureDesc: "Fullscreen controller UI (-gamepadui). Uses more background GPU while playing.",
+        .steamDesktopPill: "Desktop",
+        .steamBigPicturePill: "Big Picture",
+        .metalFXTitle: "Apple MetalFX Upscaling (DXMT)",
+        .metalFXOff: "Off",
+        .metalFXQuality: "Quality (1.5×)",
+        .metalFXPerformance: "Perf (2.0×)",
+        .metalFXDesc: "Lower in-game resolution (e.g. 900p / 1080p) and let Apple MetalFX sharpen it to your display for higher FPS.",
+        .metalFXBadge: "MetalFX"
     ]
 
     private static let zhHans: [Key: String] = [
@@ -249,7 +279,22 @@ public struct AlloyPlayStrings: Sendable {
         .bannerNoActiveGame: "未检测到正在运行的 Windows 游戏进程。",
         .bannerForceStopped: "已强制结束",
         .bannerStoppingSteam: "正在停止 Steam 与 Wine 进程...",
-        .updateAvailable: "更新"
+        .updateAvailable: "更新",
+        .steamDesktopTitle: "Steam",
+        .steamSubtitleDesktop: "Windows 版 Steam 客户端 · 轻量桌面模式",
+        .steamModeTitle: "Steam 模式",
+        .steamModeDesktop: "桌面模式（轻量）",
+        .steamModeBigPicture: "大屏幕模式",
+        .steamModeDesktopDesc: "轻量桌面版 Steam，后台几乎不占 GPU（Mac 推荐）。",
+        .steamModeBigPictureDesc: "全屏手柄界面 (-gamepadui)，游戏时后台 GPU 占用更高。",
+        .steamDesktopPill: "桌面轻量",
+        .steamBigPicturePill: "大屏幕",
+        .metalFXTitle: "Apple MetalFX 超分辨率 (DXMT)",
+        .metalFXOff: "关闭",
+        .metalFXQuality: "画质 (1.5×)",
+        .metalFXPerformance: "性能 (2.0×)",
+        .metalFXDesc: "在游戏内适当降低分辨率（如 900p / 1080p），由 Apple MetalFX 锐化放大以大幅提升 FPS。",
+        .metalFXBadge: "MetalFX"
     ]
 
     private static let zhHant: [Key: String] = [
@@ -323,7 +368,22 @@ public struct AlloyPlayStrings: Sendable {
         .bannerNoActiveGame: "未偵測到執行中的 Windows 遊戲。",
         .bannerForceStopped: "已強制結束",
         .bannerStoppingSteam: "正在停止 Steam 與 Wine...",
-        .updateAvailable: "更新"
+        .updateAvailable: "更新",
+        .steamDesktopTitle: "Steam",
+        .steamSubtitleDesktop: "Windows 版 Steam 用戶端 · 輕量桌面模式",
+        .steamModeTitle: "Steam 模式",
+        .steamModeDesktop: "桌面模式（輕量）",
+        .steamModeBigPicture: "Big Picture",
+        .steamModeDesktopDesc: "輕量桌面版 Steam，背景幾乎不佔 GPU（Mac 推薦）。",
+        .steamModeBigPictureDesc: "全螢幕手把介面 (-gamepadui)，遊玩時背景 GPU 負載較高。",
+        .steamDesktopPill: "桌面輕量",
+        .steamBigPicturePill: "Big Picture",
+        .metalFXTitle: "Apple MetalFX 超解析度 (DXMT)",
+        .metalFXOff: "關閉",
+        .metalFXQuality: "畫質 (1.5×)",
+        .metalFXPerformance: "效能 (2.0×)",
+        .metalFXDesc: "在遊戲內調低解析度（如 900p / 1080p），交由 Apple MetalFX 銳化放大以提升 FPS。",
+        .metalFXBadge: "MetalFX"
     ]
 
     private static let vi: [Key: String] = [
@@ -397,7 +457,22 @@ public struct AlloyPlayStrings: Sendable {
         .bannerNoActiveGame: "Không có game Windows nào đang chạy.",
         .bannerForceStopped: "Đã tắt nhanh",
         .bannerStoppingSteam: "Đang dừng Steam & Wine...",
-        .updateAvailable: "Cập nhật"
+        .updateAvailable: "Cập nhật",
+        .steamDesktopTitle: "Steam",
+        .steamSubtitleDesktop: "Steam Client bản Windows · Desktop nhẹ",
+        .steamModeTitle: "Chế độ Steam",
+        .steamModeDesktop: "Desktop (Nhẹ)",
+        .steamModeBigPicture: "Big Picture",
+        .steamModeDesktopDesc: "Steam Desktop gọn nhẹ, tắt GPU nền của giao diện Steam để nhường tối đa GPU cho game.",
+        .steamModeBigPictureDesc: "Giao diện tay cầm toàn màn hình (-gamepadui), tốn thêm GPU nền khi chơi.",
+        .steamDesktopPill: "Desktop nhẹ",
+        .steamBigPicturePill: "Big Picture",
+        .metalFXTitle: "Nâng độ phân giải Apple MetalFX (DXMT)",
+        .metalFXOff: "Tắt",
+        .metalFXQuality: "Chất lượng (1.5×)",
+        .metalFXPerformance: "Hiệu năng (2.0×)",
+        .metalFXDesc: "Hạ độ phân giải trong game (vd 900p / 1080p) để Apple MetalFX kéo nét lên màn hình và tăng FPS.",
+        .metalFXBadge: "MetalFX"
     ]
 
     private static let es: [Key: String] = [
@@ -471,6 +546,21 @@ public struct AlloyPlayStrings: Sendable {
         .bannerNoActiveGame: "No se encontraron juegos de Windows activos.",
         .bannerForceStopped: "Detenido",
         .bannerStoppingSteam: "Deteniendo Steam y Wine...",
-        .updateAvailable: "Actualizar"
+        .updateAvailable: "Actualizar",
+        .steamDesktopTitle: "Steam",
+        .steamSubtitleDesktop: "Cliente Steam para Windows · Escritorio ligero",
+        .steamModeTitle: "Modo de Steam",
+        .steamModeDesktop: "Escritorio (Ligero)",
+        .steamModeBigPicture: "Big Picture",
+        .steamModeDesktopDesc: "Steam de escritorio ligero con mínimo uso de GPU en segundo plano (recomendado en Mac).",
+        .steamModeBigPictureDesc: "Interfaz de mando a pantalla completa (-gamepadui). Usa más GPU en segundo plano.",
+        .steamDesktopPill: "Escritorio",
+        .steamBigPicturePill: "Big Picture",
+        .metalFXTitle: "Escalado Apple MetalFX (DXMT)",
+        .metalFXOff: "Desactivado",
+        .metalFXQuality: "Calidad (1.5×)",
+        .metalFXPerformance: "Rend. (2.0×)",
+        .metalFXDesc: "Reduce la resolución del juego (p. ej. 900p / 1080p) y deja que Apple MetalFX la escale con más FPS.",
+        .metalFXBadge: "MetalFX"
     ]
 }

@@ -115,8 +115,13 @@ struct StandaloneTestRunner {
         // 7. SteamLaunchOptions & SteamManager path resolution
         let steamDefaults = SteamLaunchOptions()
         expect(
-            steamDefaults.buildSteamArguments() == ["-gamepadui", "-no-cef-sandbox"],
-            "SteamLaunchOptions builds -gamepadui + -no-cef-sandbox defaults"
+            steamDefaults.buildSteamArguments() == ["-no-cef-sandbox", "-cef-disable-gpu"],
+            "SteamLaunchOptions defaults to lightweight Desktop mode (-no-cef-sandbox -cef-disable-gpu)"
+        )
+        let steamBigPicture = SteamLaunchOptions(gamepadUI: true, disableCEFSandbox: true, disableCEFGPU: false)
+        expect(
+            steamBigPicture.buildSteamArguments() == ["-gamepadui", "-no-cef-sandbox"],
+            "SteamLaunchOptions supports optional Big Picture mode (-gamepadui)"
         )
         let steamManager = SteamManager(paths: AlloyPlayPaths(environment: ["ALLOYPLAY_HOME": "/tmp/alloyplay-steam"]))
         expect(
@@ -191,7 +196,7 @@ struct StandaloneTestRunner {
         expect(parsedProcs.steamRunning == true, "Telemetry parser detects running steam.exe")
         expect(parsedProcs.games.first?.name == "PenguinHotel-Win64-Shipping.exe", "Telemetry parser isolates active Windows game process")
 
-        // 12. FPS Cap & Appearance/Language defaults
+        // 12. FPS Cap, MetalFX & Appearance/Language/SteamMode defaults
         let cappedEnv = RuntimeEnvironmentBuilder().buildEnvironment(
             manifest: manifest,
             prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
@@ -199,11 +204,31 @@ struct StandaloneTestRunner {
             baseEnvironment: [:]
         )
         expect(cappedEnv["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=60", "FPS cap sets DXMT_CONFIG preferredMaxFrameRate=60")
+        expect(cappedEnv["DXMT_METALFX_SPATIAL_SWAPCHAIN"] == nil, "MetalFX disabled when metalFXScale is nil")
+
+        let metalFXEnv = RuntimeEnvironmentBuilder().buildEnvironment(
+            manifest: manifest,
+            prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
+            options: LaunchOptions(backend: .dxmt, enableMetalHUD: false, enableMsync: true, fpsCap: nil, metalFXScale: 1.5),
+            baseEnvironment: [:]
+        )
+        expect(metalFXEnv["DXMT_METALFX_SPATIAL_SWAPCHAIN"] == "1", "MetalFX enables DXMT_METALFX_SPATIAL_SWAPCHAIN=1")
+        expect(
+            metalFXEnv["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=0;d3d11.metalSpatialUpscaleFactor=1.5",
+            "MetalFX sets uncapped FPS + metalSpatialUpscaleFactor=1.5 in DXMT_CONFIG"
+        )
+
         let defaultSettings = AlloyPlaySettings()
-        expect(defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .fps60, "Default settings use English, Dark mode, and 60 FPS cap")
+        expect(
+            defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .unlimited && defaultSettings.steamMode == .desktop && defaultSettings.metalFX == .quality,
+            "Default settings use English, Dark mode, uncapped FPS, lightweight Desktop Steam, and MetalFX 1.5x"
+        )
         expect(AppLanguage.allCases.map(\.rawValue) == ["en", "zh-Hans", "zh-Hant", "vi", "es"], "Supports EN, 简中, 繁中, VN, ES languages")
         let legacyDecoded = try? JSONDecoder().decode(AlloyPlaySettings.self, from: Data("{}".utf8))
-        expect(legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .fps60, "Legacy settings JSON falls back to EN, Dark mode, and 60 FPS cap")
+        expect(
+            legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .unlimited && legacyDecoded?.steamMode == .desktop && legacyDecoded?.metalFX == .quality,
+            "Legacy settings JSON falls back to EN, Dark, uncapped FPS, Desktop Steam, and MetalFX 1.5x"
+        )
 
         // 13. Extended Auto-Compat engine detection (Godot, GameMaker, Source 2, NW.js) & DXMT MoltenVK ICD passthrough
         let dxmtWithMvk = RuntimeEnvironmentBuilder().buildEnvironment(
