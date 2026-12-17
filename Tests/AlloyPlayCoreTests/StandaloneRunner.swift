@@ -39,7 +39,8 @@ struct StandaloneTestRunner {
         expect(dxmtEnv["WINEMSYNC"] == "1" && dxmtEnv["WINEESYNC"] == nil, "WINEMSYNC enabled without WINEESYNC")
         expect(dxmtEnv["MTL_HUD_ENABLED"] == "1", "MTL_HUD_ENABLED enabled")
         expect(dxmtEnv["WINEDLLOVERRIDES"]?.contains("d3d11=n") == true, "DXMT overrides d3d11=n")
-        expect(dxmtEnv["WINEDLLOVERRIDES"]?.contains("winemetal=n") == true, "DXMT overrides winemetal=n")
+        expect(dxmtEnv["WINEDLLOVERRIDES"]?.contains("winemetal=b") == true, "DXMT loads winemetal=b as builtin")
+        expect(dxmtEnv["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] == "1", "DXMT cross-process swapchain enabled")
 
         // 2. DXVK + MoltenVK env
         let dxvkEnv = RuntimeEnvironmentBuilder().buildEnvironment(

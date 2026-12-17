@@ -91,6 +91,17 @@ public struct PrefixManager: Sendable {
 
         switch backend {
         case .dxmt:
+            // If the Wine runtime already bundles patched builtin DXMT (e.g. wine-patched-11.22),
+            // keep system32/syswow64 clean so Wine uses its matched builtin DXMT directly.
+            if manifest.hasBundledDXMT {
+                for dir in [system32, syswow64] {
+                    for dll in ["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"] {
+                        try? fm.removeItem(at: dir.appendingPathComponent(dll))
+                    }
+                }
+                return
+            }
+
             let dxmtRoot = URL(fileURLWithPath: manifest.dxmtRootPath, isDirectory: true)
             let x64Windows = findSubdirectory(named: "x86_64-windows", under: dxmtRoot)
             let i386Windows = findSubdirectory(named: "i386-windows", under: dxmtRoot)
@@ -100,12 +111,29 @@ public struct PrefixManager: Sendable {
                 throw AlloyPlayError.backendFilesMissing("x86_64-windows not found under \(dxmtRoot.path)")
             }
 
-            try copyMatchingFiles(from: x64Windows, to: system32, fileExtension: "dll", fileManager: fm)
+            try copyMatchingFiles(from: x64Windows, to: system32, fileExtension: "dll", excluding: ["winemetal.dll"], fileManager: fm)
             if let i386Windows, fm.fileExists(atPath: syswow64.path) {
-                try copyMatchingFiles(from: i386Windows, to: syswow64, fileExtension: "dll", fileManager: fm)
+                try copyMatchingFiles(from: i386Windows, to: syswow64, fileExtension: "dll", excluding: ["winemetal.dll"], fileManager: fm)
             }
 
-            // Copy winemetal.so into Wine's x86_64-unix directory if present
+            // Install winemetal.dll + winemetal.so into Wine's builtin directories so Wine binds __wine_unix_call.
+            if let wineX64Win = findSubdirectory(named: "x86_64-windows", under: manifest.wineRootDirectory) {
+                let src = x64Windows.appendingPathComponent("winemetal.dll")
+                if fm.fileExists(atPath: src.path) {
+                    let dst = wineX64Win.appendingPathComponent("winemetal.dll")
+                    try? fm.removeItem(at: dst)
+                    try fm.copyItem(at: src, to: dst)
+                }
+            }
+            if let i386Windows,
+               let wineI386Win = findSubdirectory(named: "i386-windows", under: manifest.wineRootDirectory) {
+                let src = i386Windows.appendingPathComponent("winemetal.dll")
+                if fm.fileExists(atPath: src.path) {
+                    let dst = wineI386Win.appendingPathComponent("winemetal.dll")
+                    try? fm.removeItem(at: dst)
+                    try fm.copyItem(at: src, to: dst)
+                }
+            }
             if let x64Unix,
                let wineUnixDir = findSubdirectory(named: "x86_64-unix", under: manifest.wineRootDirectory) {
                 try copyMatchingFiles(from: x64Unix, to: wineUnixDir, fileExtension: "so", fileManager: fm)
@@ -153,10 +181,19 @@ public struct PrefixManager: Sendable {
         return nil
     }
 
-    private func copyMatchingFiles(from sourceDir: URL, to destDir: URL, fileExtension: String, fileManager: FileManager) throws {
+    private func copyMatchingFiles(
+        from sourceDir: URL,
+        to destDir: URL,
+        fileExtension: String,
+        excluding: Set<String> = [],
+        fileManager: FileManager
+    ) throws {
         try fileManager.createDirectory(at: destDir, withIntermediateDirectories: true)
         let contents = try fileManager.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil)
         for item in contents where item.pathExtension.lowercased() == fileExtension.lowercased() {
+            if excluding.contains(item.lastPathComponent.lowercased()) {
+                continue
+            }
             let target = destDir.appendingPathComponent(item.lastPathComponent)
             if fileManager.fileExists(atPath: target.path) {
                 try fileManager.removeItem(at: target)

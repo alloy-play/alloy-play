@@ -4,6 +4,7 @@ public enum ArchiveFormat: String, Codable, Sendable {
     case tarXZ = "tar.xz"
     case tarGZ = "tar.gz"
     case tar = "tar"
+    case zip = "zip"
     case exe = "exe"
 }
 
@@ -35,6 +36,7 @@ public struct CatalogArtifact: Codable, Sendable, Equatable {
 
 public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
     public let wine: CatalogArtifact
+    public let wineSupport: CatalogArtifact?
     public let dxmt: CatalogArtifact
     public let dxvk: CatalogArtifact?
     public let moltenvk: CatalogArtifact?
@@ -42,12 +44,14 @@ public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
 
     public init(
         wine: CatalogArtifact,
+        wineSupport: CatalogArtifact? = nil,
         dxmt: CatalogArtifact,
         dxvk: CatalogArtifact? = nil,
         moltenvk: CatalogArtifact? = nil,
         steamInstaller: CatalogArtifact? = nil
     ) {
         self.wine = wine
+        self.wineSupport = wineSupport
         self.dxmt = dxmt
         self.dxvk = dxvk
         self.moltenvk = moltenvk
@@ -81,9 +85,12 @@ public struct RuntimeCatalog: Codable, Sendable, Equatable {
         updatedAt: "2026-12-17T00:00:00Z",
         components: RuntimeCatalogComponents(
             wine: CatalogArtifact(
-                version: "staging-11.23",
-                url: URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.23/wine-staging-11.23-macos-x64.tar.xz")!,
-                archiveFormat: .tarXZ
+                version: "darwin-patched-11.22",
+                url: URL(string: "https://github.com/fractuscontext/wine-darwin-nix/releases/download/wine-11.22/wine-11.22-patched.zip")!,
+                mirrors: [
+                    URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz")!
+                ],
+                archiveFormat: .zip
             ),
             dxmt: CatalogArtifact(
                 version: "v0.81",

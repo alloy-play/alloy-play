@@ -25,8 +25,10 @@ final class AlloyPlayCoreTests: XCTestCase {
         XCTAssertNil(env["WINEESYNC"])
         XCTAssertEqual(env["MTL_HUD_ENABLED"], "1")
         XCTAssertTrue(env["PATH"]?.hasPrefix("/tmp/runtime/wine/bin:") == true)
+        XCTAssertTrue(env["DYLD_FALLBACK_LIBRARY_PATH"]?.contains("/tmp/runtime/wine/lib") == true)
         XCTAssertTrue(env["WINEDLLOVERRIDES"]?.contains("d3d11=n") == true)
-        XCTAssertTrue(env["WINEDLLOVERRIDES"]?.contains("winemetal=n") == true)
+        XCTAssertTrue(env["WINEDLLOVERRIDES"]?.contains("winemetal=b") == true)
+        XCTAssertEqual(env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"], "1")
     }
 
     func testEnvironmentBuilderConfiguresDXVKWithMoltenVKICD() {

@@ -60,6 +60,25 @@ public struct RuntimeEnvironmentBuilder: Sendable {
             env["PATH"] = "\(wineBinDir):/usr/bin:/bin:/usr/sbin:/sbin"
         }
 
+        // Ensure bundled Wine macOS dylibs (e.g. wswine.bundle/lib, Sikarugir Template Frameworks)
+        // are always discoverable by dyld regardless of LC_RPATH layout.
+        let wineLibDir = manifest.wineRootDirectory.appendingPathComponent("lib").path
+        var dyldPaths: [String] = [wineLibDir]
+        if let supportLib = manifest.wineSupportLibPath, !supportLib.isEmpty {
+            dyldPaths.append(supportLib)
+        }
+        if let d3dMetalLibraryPath, !d3dMetalLibraryPath.isEmpty {
+            dyldPaths.append(d3dMetalLibraryPath)
+        }
+        if let existingDYLD = env["DYLD_FALLBACK_LIBRARY_PATH"], !existingDYLD.isEmpty {
+            dyldPaths.append(existingDYLD)
+        }
+        env["DYLD_FALLBACK_LIBRARY_PATH"] = dyldPaths.joined(separator: ":")
+        if let supportLib = manifest.wineSupportLibPath, !supportLib.isEmpty {
+            let existingFW = env["DYLD_FALLBACK_FRAMEWORK_PATH"] ?? ""
+            env["DYLD_FALLBACK_FRAMEWORK_PATH"] = existingFW.isEmpty ? supportLib : "\(supportLib):\(existingFW)"
+        }
+
         if options.enableMsync {
             env["WINEMSYNC"] = "1"
             env.removeValue(forKey: "WINEESYNC")
@@ -79,17 +98,29 @@ public struct RuntimeEnvironmentBuilder: Sendable {
             env["WINEDEBUG"] = "-all"
         }
 
-        var dllOverrides: [String] = ["winemenubuilder.exe=d"]
+        var dllOverrides: [String] = ["winemenubuilder.exe=d", "winedbg.exe=d"]
 
         switch options.backend {
         case .dxmt:
-            dllOverrides.append(contentsOf: [
-                "d3d10core=n",
-                "d3d11=n",
-                "dxgi=n",
-                "winemetal=n"
-            ])
+            if manifest.hasBundledDXMT {
+                // Patched macOS Wine builds (e.g. wine-patched-11.22) ship matched DXMT as builtins.
+                dllOverrides.append(contentsOf: [
+                    "d3d10core=b",
+                    "d3d11=b",
+                    "dxgi=b",
+                    "winemetal=b"
+                ])
+            } else {
+                // External DXMT: winemetal loads as builtin (b) while d3d11/dxgi load from system32 (n).
+                dllOverrides.append(contentsOf: [
+                    "d3d10core=n",
+                    "d3d11=n",
+                    "dxgi=n",
+                    "winemetal=b"
+                ])
+            }
             env["DXMT_CONFIG"] = env["DXMT_CONFIG"] ?? "d3d11.preferredMaxFrameRate=120"
+            env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
             env["MVK_CONFIG_RESUME_LOST_DEVICE"] = "1"
         case .dxvk:
             dllOverrides.append(contentsOf: [

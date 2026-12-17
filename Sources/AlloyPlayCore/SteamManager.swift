@@ -259,16 +259,42 @@ public struct SteamManager: Sendable {
         return status(inPrefix: prefixName)
     }
 
-    /// Writes prefix-global DllOverrides for games (e.g. DXMT native) AND per-application
-    /// overrides for `steamwebhelper.exe` / `steam.exe` (builtin WineD3D/MoltenVK) so
-    /// Steam's Chromium 126 UI stays rock-solid while games launched by Steam run on DXMT/Metal.
+    /// Prepares Wine registry DLL overrides for Steam + games.
+    /// - When using a patched Wine build with bundled DXMT + remote swapchain (e.g. `wine-patched-11.22`),
+    ///   clears stale per-app overrides so both Steam Big Picture (`-gamepadui`) and games render on DXMT Metal GPU.
+    /// - On unpatched Wine builds, isolates `steamwebhelper.exe` to builtin WineD3D.
     public func configureSteamWebHelperOverrides(
         inPrefix prefixName: String = "default",
         gameBackend: GraphicsBackend = .dxmt
     ) {
         let regOptions = LaunchOptions(backend: .wined3d)
 
-        // 1. Prefix-global DLL overrides for games launched inside this prefix
+        // Prevent Steam from silently autostarting on background `wineboot -u` calls.
+        _ = try? runner.runWine(
+            prefixName: prefixName,
+            arguments: ["reg", "delete", #"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"#, "/v", "Steam", "/f"],
+            options: regOptions,
+            captureOutput: true
+        )
+
+        if let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
+            _ = try? runner.runWine(
+                prefixName: prefixName,
+                arguments: ["reg", "delete", #"HKCU\Software\Wine\DllOverrides"#, "/f"],
+                options: regOptions,
+                captureOutput: true
+            )
+            for app in ["steamwebhelper.exe", "steam.exe"] {
+                _ = try? runner.runWine(
+                    prefixName: prefixName,
+                    arguments: ["reg", "delete", #"HKCU\Software\Wine\AppDefaults\\#(app)"#, "/f"],
+                    options: regOptions,
+                    captureOutput: true
+                )
+            }
+            return
+        }
+
         let globalKey = #"HKCU\Software\Wine\DllOverrides"#
         let globalOverrides: [(String, String)]
         switch gameBackend {
@@ -277,7 +303,7 @@ public struct SteamManager: Sendable {
                 ("d3d10core", "native"),
                 ("d3d11", "native"),
                 ("dxgi", "native"),
-                ("winemetal", "native")
+                ("winemetal", "builtin")
             ]
         case .dxvk:
             globalOverrides = [
@@ -309,12 +335,9 @@ public struct SteamManager: Sendable {
             )
         }
 
-        // 2. Per-app overrides for Steam's Chromium UI (must NOT be shadowed by WINEDLLOVERRIDES env)
-        let apps = ["steamwebhelper.exe", "steam.exe"]
-        let steamDlls = ["d3d11", "dxgi", "d3d10core"]
-        for app in apps {
+        for app in ["steamwebhelper.exe", "steam.exe"] {
             let key = #"HKCU\Software\Wine\AppDefaults\\#(app)\DllOverrides"#
-            for dll in steamDlls {
+            for dll in ["d3d11", "dxgi", "d3d10core"] {
                 _ = try? runner.runWine(
                     prefixName: prefixName,
                     arguments: ["reg", "add", key, "/v", dll, "/t", "REG_SZ", "/d", "builtin", "/f"],
@@ -346,21 +369,24 @@ public struct SteamManager: Sendable {
             throw SteamError.steamNotInstalled(prefixName)
         }
 
-        // Configure prefix-global backend for games + per-app builtin override for Steam CEF UI.
         configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: options.backend)
 
         let wineArgs = [exeURL.path] + options.buildSteamArguments()
-        // Keep WINEDLLOVERRIDES free of d3d11/dxgi so Wine honors AppDefaults for steamwebhelper.exe
-        // while games inherit the prefix-global DXMT/DXVK/D3DMetal DllOverrides from registry.
+        let hasBundledDXMT = (try? runner.loadManifest().hasBundledDXMT) ?? false
+
+        var extraEnv: [String: String] = [
+            "STEAM_DISABLE_BROWSER_SANDBOX": "1",
+            "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
+        ]
+        if !hasBundledDXMT {
+            extraEnv["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d;winedbg.exe=d"
+        }
+
         let launchOptions = LaunchOptions(
             backend: options.backend,
             enableMetalHUD: options.enableMetalHUD,
             enableMsync: true,
-            extraEnvironment: [
-                "WINEDLLOVERRIDES": "winemenubuilder.exe=d",
-                "STEAM_DISABLE_BROWSER_SANDBOX": "1",
-                "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
-            ]
+            extraEnvironment: extraEnv
         )
 
         return try runner.spawnWine(

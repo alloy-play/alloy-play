@@ -137,17 +137,29 @@ public struct RuntimeBootstrapper: Sendable {
                 artifact: catalog.components.wine,
                 targetDir: paths.runtimeDirectory.appendingPathComponent("wine", isDirectory: true),
                 installedVersion: existingManifest?.wineVersion,
-                weight: 0.55
-            ),
-            PlannedInstall(
-                id: "dxmt",
-                label: "DXMT Metal Backend (\(catalog.components.dxmt.version))",
-                artifact: catalog.components.dxmt,
-                targetDir: paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true),
-                installedVersion: existingManifest?.dxmtVersion,
-                weight: 0.15
+                weight: 0.45
             )
         ]
+
+        if let wineSupport = catalog.components.wineSupport {
+            plan.append(PlannedInstall(
+                id: "wine-support",
+                label: "macOS Wine Frameworks (\(wineSupport.version))",
+                artifact: wineSupport,
+                targetDir: paths.runtimeDirectory.appendingPathComponent("wine-support", isDirectory: true),
+                installedVersion: existingManifest?.wineSupportVersion,
+                weight: 0.20
+            ))
+        }
+
+        plan.append(PlannedInstall(
+            id: "dxmt",
+            label: "DXMT Metal Backend (\(catalog.components.dxmt.version))",
+            artifact: catalog.components.dxmt,
+            targetDir: paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true),
+            installedVersion: existingManifest?.dxmtVersion,
+            weight: 0.10
+        ))
 
         if options.includeDXVK, let dxvk = catalog.components.dxvk {
             plan.append(PlannedInstall(
@@ -243,20 +255,35 @@ public struct RuntimeBootstrapper: Sendable {
         }
 
         let wineDir = paths.runtimeDirectory.appendingPathComponent("wine", isDirectory: true)
-        guard let wineBinary = findBinary(named: "wine", under: wineDir) else {
+        guard let wineBinary = findBinary(named: "wine", under: wineDir)
+            ?? findBinary(named: "wine64", under: wineDir) else {
             throw BootstrapError.wineBinaryMissingAfterExtract(wineDir)
         }
         let wineserverBinary = findBinary(named: "wineserver", under: wineDir)?.path ?? ""
+
+        // Keep DXMT's winemetal.so/dll synced ONLY if Wine doesn't already bundle its own patched winemetal.
+        let wineRoot = wineBinary.deletingLastPathComponent().deletingLastPathComponent()
+        let bundledWinemetal = wineRoot.appendingPathComponent("lib/wine/x86_64-unix/winemetal.so")
+        if !fm.fileExists(atPath: bundledWinemetal.path) {
+            syncDXMTUnixModule(dxmtRoot: paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true), wineRoot: wineRoot)
+        }
+
+        let supportDir = paths.runtimeDirectory.appendingPathComponent("wine-support", isDirectory: true)
+        let supportLibPath = catalog.components.wineSupport != nil
+            ? findSupportLibDirectory(under: supportDir)?.path
+            : nil
 
         let manifest = RuntimeManifest(
             schemaVersion: 1,
             installedAt: ISO8601DateFormatter().string(from: Date()),
             wineVersion: catalog.components.wine.version,
+            wineSupportVersion: catalog.components.wineSupport?.version,
             dxmtVersion: catalog.components.dxmt.version,
             dxvkVersion: options.includeDXVK ? catalog.components.dxvk?.version : nil,
             moltenVKVersion: options.includeMoltenVK ? catalog.components.moltenvk?.version : nil,
             wineBinaryPath: wineBinary.path,
             wineserverBinaryPath: wineserverBinary,
+            wineSupportLibPath: supportLibPath,
             dxmtRootPath: paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true).path,
             dxvkRootPath: options.includeDXVK ? paths.runtimeDirectory.appendingPathComponent("dxvk", isDirectory: true).path : nil,
             moltenVKRootPath: options.includeMoltenVK ? paths.runtimeDirectory.appendingPathComponent("moltenvk", isDirectory: true).path : nil
@@ -380,19 +407,23 @@ public struct RuntimeBootstrapper: Sendable {
         }
         try fm.createDirectory(at: destinationDir, withIntermediateDirectories: true)
 
-        let tarFlags: String
+        let process = Process()
         switch format {
-        case .tarGZ: tarFlags = "-xzf"
-        case .tarXZ, .tar: tarFlags = "-xf"
+        case .tarGZ:
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+            process.arguments = ["-xzf", archiveURL.path, "-C", destinationDir.path]
+        case .tarXZ, .tar:
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
+            process.arguments = ["-xf", archiveURL.path, "-C", destinationDir.path]
+        case .zip:
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            process.arguments = ["-xk", archiveURL.path, destinationDir.path]
         case .exe:
             let target = destinationDir.appendingPathComponent(archiveURL.lastPathComponent)
             try fm.copyItem(at: archiveURL, to: target)
             return
         }
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = [tarFlags, archiveURL.path, "-C", destinationDir.path]
         let stderrPipe = Pipe()
         process.standardError = stderrPipe
         try process.run()
@@ -431,6 +462,50 @@ public struct RuntimeBootstrapper: Sendable {
             }
         }
         return nil
+    }
+
+    private func findSupportLibDirectory(under root: URL) -> URL? {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: root, includingPropertiesForKeys: nil) else { return nil }
+        for case let url as URL in enumerator {
+            if url.lastPathComponent == "libinotify.0.dylib" || url.lastPathComponent == "libMoltenVK.dylib" {
+                return url.deletingLastPathComponent()
+            }
+        }
+        return nil
+    }
+
+    private func syncDXMTUnixModule(dxmtRoot: URL, wineRoot: URL) {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(at: dxmtRoot, includingPropertiesForKeys: nil) else { return }
+        var unixSO: URL?
+        var x64WinMetal: URL?
+        var i386WinMetal: URL?
+
+        for case let url as URL in enumerator {
+            let parent = url.deletingLastPathComponent().lastPathComponent
+            if url.lastPathComponent == "winemetal.so" && parent == "x86_64-unix" {
+                unixSO = url
+            } else if url.lastPathComponent == "winemetal.dll" && parent == "x86_64-windows" {
+                x64WinMetal = url
+            } else if url.lastPathComponent == "winemetal.dll" && parent == "i386-windows" {
+                i386WinMetal = url
+            }
+        }
+
+        let copies: [(URL?, String, String)] = [
+            (unixSO, "lib/wine/x86_64-unix", "winemetal.so"),
+            (x64WinMetal, "lib/wine/x86_64-windows", "winemetal.dll"),
+            (i386WinMetal, "lib/wine/i386-windows", "winemetal.dll")
+        ]
+        for (src, relDir, fileName) in copies {
+            guard let src else { continue }
+            let targetDir = wineRoot.appendingPathComponent(relDir, isDirectory: true)
+            guard fm.fileExists(atPath: targetDir.path) else { continue }
+            let target = targetDir.appendingPathComponent(fileName)
+            try? fm.removeItem(at: target)
+            try? fm.copyItem(at: src, to: target)
+        }
     }
 }
 
