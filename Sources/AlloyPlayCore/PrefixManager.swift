@@ -111,9 +111,9 @@ public struct PrefixManager: Sendable {
                 throw AlloyPlayError.backendFilesMissing("x86_64-windows not found under \(dxmtRoot.path)")
             }
 
-            try copyMatchingFiles(from: x64Windows, to: system32, fileExtension: "dll", excluding: ["winemetal.dll"], fileManager: fm)
+            try copyDXMTAsNativePE(from: x64Windows, to: system32, excluding: ["winemetal.dll"], fileManager: fm)
             if let i386Windows, fm.fileExists(atPath: syswow64.path) {
-                try copyMatchingFiles(from: i386Windows, to: syswow64, fileExtension: "dll", excluding: ["winemetal.dll"], fileManager: fm)
+                try copyDXMTAsNativePE(from: i386Windows, to: syswow64, excluding: ["winemetal.dll"], fileManager: fm)
             }
 
             // Install winemetal.dll + winemetal.so into Wine's builtin directories so Wine binds __wine_unix_call.
@@ -179,6 +179,44 @@ public struct PrefixManager: Sendable {
             }
         }
         return nil
+    }
+
+    /// Copies DXMT Windows PE DLLs (`d3d11.dll`, `dxgi.dll`, `d3d10core.dll`) into `system32`/`syswow64`
+    /// and clears Wine's 16-byte `"Wine builtin DLL"` DOS-stub marker so Wine 11 loads them via `native`
+    /// overrides for games while keeping Wine's own builtin WineD3D intact for `AppDefaults` (e.g. Steam UI).
+    /// `winemetal.dll` is excluded because it requires `__wine_unix_call` and must remain a Wine builtin.
+    public static func clearWineBuiltinStubMarker(in data: Data) -> Data {
+        let marker = Data("Wine builtin DLL".utf8)
+        let replacement = Data("DXMT native  DLL".utf8)
+        let headerWindow = min(data.count, 512)
+        guard let range = data[..<headerWindow].range(of: marker) else {
+            return data
+        }
+        var patched = data
+        patched.replaceSubrange(range, with: replacement)
+        return patched
+    }
+
+    private func copyDXMTAsNativePE(
+        from sourceDir: URL,
+        to destDir: URL,
+        excluding: Set<String> = [],
+        fileManager: FileManager
+    ) throws {
+        try fileManager.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let contents = try fileManager.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil)
+        for item in contents where item.pathExtension.lowercased() == "dll" {
+            if excluding.contains(item.lastPathComponent.lowercased()) {
+                continue
+            }
+            let target = destDir.appendingPathComponent(item.lastPathComponent)
+            if fileManager.fileExists(atPath: target.path) {
+                try fileManager.removeItem(at: target)
+            }
+            let raw = try Data(contentsOf: item)
+            let nativeReady = Self.clearWineBuiltinStubMarker(in: raw)
+            try nativeReady.write(to: target, options: .atomic)
+        }
     }
 
     private func copyMatchingFiles(

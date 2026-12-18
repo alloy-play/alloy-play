@@ -360,6 +360,15 @@ struct StandaloneTestRunner {
         expect(!FileManager.default.fileExists(atPath: staleLock.path), "Removes stale SingletonLock from htmlcache")
         expect(FileManager.default.fileExists(atPath: normalFile.path), "Preserves normal files in htmlcache")
 
+        let fakeDXMTHeader = Data("MZ\0\0paddingWine builtin DLLtail".utf8)
+        let nativeReadyHeader = PrefixManager.clearWineBuiltinStubMarker(in: fakeDXMTHeader)
+        expect(
+            nativeReadyHeader.count == fakeDXMTHeader.count
+                && nativeReadyHeader.range(of: Data("Wine builtin DLL".utf8)) == nil
+                && nativeReadyHeader.range(of: Data("DXMT native  DLL".utf8)) != nil,
+            "PrefixManager clears Wine builtin DOS stub marker so DXMT loads via native override on Wiage"
+        )
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)
