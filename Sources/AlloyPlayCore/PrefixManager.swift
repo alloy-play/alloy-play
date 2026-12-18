@@ -91,11 +91,9 @@ public struct PrefixManager: Sendable {
 
         switch backend {
         case .dxmt:
-            // If the Wine runtime bundles builtin DXMT (e.g. wine-patched-11.22 with v0.80),
-            // upgrade its builtin DXMT binaries in-place when a newer DXMT (e.g. v0.81 with Metal 3.2
-            // Residency Sets & maxTessFactor) is present in runtime/dxmt, and keep system32 clean.
+            // If the Wine runtime already bundles cross-process-patched builtin DXMT (e.g. wine-patched-11.22),
+            // keep both wine/lib/wine and system32/syswow64 untouched so Chromium/Steam cross-process swapchain works.
             if manifest.hasBundledDXMT {
-                syncUpdatedDXMTIntoWine(manifest: manifest)
                 for dir in [system32, syswow64] {
                     for dll in ["d3d10core.dll", "d3d11.dll", "dxgi.dll", "winemetal.dll"] {
                         try? fm.removeItem(at: dir.appendingPathComponent(dll))
@@ -157,54 +155,6 @@ public struct PrefixManager: Sendable {
 
         case .d3dmetal, .wined3d:
             break
-        }
-    }
-
-    /// Overlays a newer downloaded DXMT runtime (e.g. `v0.81` with Metal 3.2 Residency Sets,
-    /// Heaps, NVEXT/DLSS-to-MetalFX Temporal, and `d3d11.maxTessFactor`) into a Wine build
-    /// that ships an older bundled DXMT (`v0.80`). Recorded via `.alloyplay-dxmt-version` so
-    /// copying runs only once per DXMT version.
-    @discardableResult
-    public func syncUpdatedDXMTIntoWine(manifest: RuntimeManifest) -> Bool {
-        let fm = FileManager.default
-        let wineLibWine = manifest.wineRootDirectory.appendingPathComponent("lib/wine", isDirectory: true)
-        let markerURL = wineLibWine.appendingPathComponent(".alloyplay-dxmt-version", isDirectory: false)
-        let targetVersion = manifest.dxmtVersion.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !targetVersion.isEmpty else { return false }
-
-        if let existing = try? String(contentsOf: markerURL, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           existing == targetVersion {
-            return false
-        }
-
-        let dxmtRoot = URL(fileURLWithPath: manifest.dxmtRootPath, isDirectory: true)
-        guard let srcUnix = findSubdirectory(named: "x86_64-unix", under: dxmtRoot),
-              let srcX64 = findSubdirectory(named: "x86_64-windows", under: dxmtRoot),
-              fm.fileExists(atPath: srcUnix.appendingPathComponent("winemetal.so").path),
-              fm.fileExists(atPath: srcX64.appendingPathComponent("d3d11.dll").path) else {
-            return false
-        }
-
-        let dstUnix = wineLibWine.appendingPathComponent("x86_64-unix", isDirectory: true)
-        let dstX64 = wineLibWine.appendingPathComponent("x86_64-windows", isDirectory: true)
-        let dstI386 = wineLibWine.appendingPathComponent("i386-windows", isDirectory: true)
-
-        guard fm.fileExists(atPath: dstUnix.path), fm.fileExists(atPath: dstX64.path) else {
-            return false
-        }
-
-        do {
-            try copyMatchingFiles(from: srcUnix, to: dstUnix, fileExtension: "so", fileManager: fm)
-            try copyMatchingFiles(from: srcX64, to: dstX64, fileExtension: "dll", fileManager: fm)
-            if let srcI386 = findSubdirectory(named: "i386-windows", under: dxmtRoot),
-               fm.fileExists(atPath: dstI386.path) {
-                try copyMatchingFiles(from: srcI386, to: dstI386, fileExtension: "dll", fileManager: fm)
-            }
-            try (targetVersion + "\n").write(to: markerURL, atomically: true, encoding: .utf8)
-            return true
-        } catch {
-            return false
         }
     }
 

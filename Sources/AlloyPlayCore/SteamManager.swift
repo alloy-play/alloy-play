@@ -446,10 +446,6 @@ public struct SteamManager: Sendable {
             throw SteamError.steamNotInstalled(prefixName)
         }
 
-        if options.backend == .dxmt, let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
-            PrefixManager(paths: paths, runner: runner).syncUpdatedDXMTIntoWine(manifest: manifest)
-        }
-
         configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: options.backend)
         if !isSteamProcessRunning() {
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
@@ -549,9 +545,6 @@ public struct SteamManager: Sendable {
         let steamAlreadyRunning = isSteamProcessRunning()
 
         if !steamAlreadyRunning {
-            if profile.backend == .dxmt, let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
-                PrefixManager(paths: paths, runner: runner).syncUpdatedDXMTIntoWine(manifest: manifest)
-            }
             configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: profile.backend)
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }
