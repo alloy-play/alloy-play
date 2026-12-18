@@ -113,7 +113,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         language: AppLanguage = .en,
         fpsCap: FPSCap = .unlimited,
         steamMode: SteamMode = .desktop,
-        metalFX: MetalFXMode = .quality
+        metalFX: MetalFXMode = .off
     ) {
         self.debugMode = debugMode
         self.hudCorner = hudCorner
@@ -146,7 +146,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         self.language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? .en
         self.fpsCap = try c.decodeIfPresent(FPSCap.self, forKey: .fpsCap) ?? .unlimited
         self.steamMode = try c.decodeIfPresent(SteamMode.self, forKey: .steamMode) ?? .desktop
-        self.metalFX = try c.decodeIfPresent(MetalFXMode.self, forKey: .metalFX) ?? .quality
+        self.metalFX = try c.decodeIfPresent(MetalFXMode.self, forKey: .metalFX) ?? .off
     }
 
     public static func environmentRequestsDebugMode(

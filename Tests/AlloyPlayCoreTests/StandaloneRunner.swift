@@ -231,8 +231,8 @@ struct StandaloneTestRunner {
             "Enables Rosetta AVX2/FMA and disables Metal debug/validation overhead"
         )
         expect(
-            confFileEnv["DXMT_ENABLE_NVEXT"] == "1" && confFileEnv["DXMT_SHADER_CACHE"] == "1" && confFileEnv["DXMT_SHADER_CACHE_PATH"] == "/tmp/cache/dxmt-shaders",
-            "Enables DXMT NVEXT (DLSS->MetalFX Temporal) and persistent DXMT shader cache"
+            confFileEnv["DXMT_ENABLE_NVEXT"] == nil && confFileEnv["DXMT_SHADER_CACHE"] == "1" && confFileEnv["DXMT_SHADER_CACHE_PATH"] == "/tmp/cache/dxmt-shaders",
+            "Keeps experimental DXMT_ENABLE_NVEXT off by default and enables persistent DXMT shader cache"
         )
         expect(
             confFileEnv["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"] == "0" && confFileEnv["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"] == "1",
@@ -246,14 +246,14 @@ struct StandaloneTestRunner {
 
         let defaultSettings = AlloyPlaySettings()
         expect(
-            defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .unlimited && defaultSettings.steamMode == .desktop && defaultSettings.metalFX == .quality,
-            "Default settings use English, Dark mode, uncapped FPS, lightweight Desktop Steam, and MetalFX 1.5x"
+            defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .unlimited && defaultSettings.steamMode == .desktop && defaultSettings.metalFX == .off,
+            "Default settings use English, Dark mode, uncapped FPS, lightweight Desktop Steam, and MetalFX Off"
         )
         expect(AppLanguage.allCases.map(\.rawValue) == ["en", "zh-Hans", "zh-Hant", "vi", "es"], "Supports EN, 简中, 繁中, VN, ES languages")
         let legacyDecoded = try? JSONDecoder().decode(AlloyPlaySettings.self, from: Data("{}".utf8))
         expect(
-            legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .unlimited && legacyDecoded?.steamMode == .desktop && legacyDecoded?.metalFX == .quality,
-            "Legacy settings JSON falls back to EN, Dark, uncapped FPS, Desktop Steam, and MetalFX 1.5x"
+            legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .unlimited && legacyDecoded?.steamMode == .desktop && legacyDecoded?.metalFX == .off,
+            "Legacy settings JSON falls back to EN, Dark, uncapped FPS, Desktop Steam, and MetalFX Off"
         )
 
         // 13. Extended Auto-Compat engine detection (Godot, GameMaker, Source 2, NW.js) & DXMT MoltenVK ICD passthrough

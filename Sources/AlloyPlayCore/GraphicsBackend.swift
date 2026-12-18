@@ -120,28 +120,25 @@ public struct RuntimeEnvironmentBuilder: Sendable {
         switch options.backend {
         case .dxmt:
             if manifest.hasBundledDXMT {
-                // Patched macOS Wine builds (upgraded in-place with DXMT v0.81) ship matched DXMT + NVEXT as builtins.
+                // Patched macOS Wine builds (e.g. wine-patched-11.22) ship matched DXMT as builtins.
                 dllOverrides.append(contentsOf: [
                     "d3d10core=b",
                     "d3d11=b",
                     "dxgi=b",
-                    "winemetal=b",
-                    "nvapi64=b",
-                    "nvngx=b"
+                    "winemetal=b"
                 ])
             } else {
-                // External DXMT: winemetal loads as builtin (b) while d3d11/dxgi/nvapi load from system32 (n).
+                // External DXMT: winemetal loads as builtin (b) while d3d11/dxgi load from system32 (n).
                 dllOverrides.append(contentsOf: [
                     "d3d10core=n",
                     "d3d11=n",
                     "dxgi=n",
-                    "winemetal=b",
-                    "nvapi64=n",
-                    "nvngx=n"
+                    "winemetal=b"
                 ])
             }
-            // Enable DLSS -> Apple MetalFX Temporal Upscaling + persistent Metal shader cache.
-            env["DXMT_ENABLE_NVEXT"] = "1"
+            // Enable persistent Metal shader cache (keep experimental NVEXT/DLSS off by default to avoid
+            // black screens in UE4/older DLSS SDKs where DXMT v0.80 rejects motion-vector formats).
+            env.removeValue(forKey: "DXMT_ENABLE_NVEXT")
             env["DXMT_SHADER_CACHE"] = "1"
             env["DXMT_USE_DEFAULT_METAL_CACHE"] = "1"
             if let shaderCachePath, !shaderCachePath.isEmpty {

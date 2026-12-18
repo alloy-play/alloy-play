@@ -166,7 +166,7 @@ final class AlloyPlayCoreTests: XCTestCase {
         XCTAssertEqual(fileEnv["DXMT_CONFIG_FILE"], #"C:\dxmt.conf"#)
         XCTAssertNil(fileEnv["DXMT_CONFIG"])
         XCTAssertEqual(fileEnv["DXMT_METALFX_SPATIAL_SWAPCHAIN"], "1")
-        XCTAssertEqual(fileEnv["DXMT_ENABLE_NVEXT"], "1")
+        XCTAssertNil(fileEnv["DXMT_ENABLE_NVEXT"])
         XCTAssertEqual(fileEnv["DXMT_SHADER_CACHE"], "1")
         XCTAssertEqual(fileEnv["DXMT_SHADER_CACHE_PATH"], "/tmp/cache/dxmt-shaders")
         XCTAssertEqual(fileEnv["ROSETTA_ADVERTISE_AVX"], "1")
