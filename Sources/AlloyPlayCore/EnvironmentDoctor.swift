@@ -67,6 +67,15 @@ public struct EnvironmentDoctor: Sendable {
                     : "Manifest exists, but wine binary missing at \(manifest.wineBinaryPath)"
             ))
 
+            if let msyncVer = manifest.wineMSyncVersion, let msyncBin = manifest.wineMSyncBinaryPath {
+                let msyncOk = fm.isExecutableFile(atPath: msyncBin)
+                checks.append(DoctorCheck(
+                    name: "Wine MSync Engine",
+                    passed: msyncOk,
+                    detail: msyncOk ? "\(msyncVer) (\(msyncBin))" : "Missing at \(msyncBin)"
+                ))
+            }
+
             let dxmtExists = fm.fileExists(atPath: manifest.dxmtRootPath)
             checks.append(DoctorCheck(
                 name: "DXMT Backend",

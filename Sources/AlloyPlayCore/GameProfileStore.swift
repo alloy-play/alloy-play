@@ -57,6 +57,11 @@ public enum SteamMode: String, Codable, CaseIterable, Sendable, Equatable {
     case bigPicture
 }
 
+public enum WineEngine: String, Codable, CaseIterable, Sendable, Equatable {
+    case msync
+    case standard
+}
+
 public enum MetalFXMode: String, Codable, CaseIterable, Sendable, Equatable {
     case off
     case ultraQuality
@@ -102,6 +107,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     public var fpsCap: FPSCap
     public var steamMode: SteamMode
     public var metalFX: MetalFXMode
+    public var wineEngine: WineEngine
 
     public init(
         debugMode: Bool = false,
@@ -113,7 +119,8 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         language: AppLanguage = .en,
         fpsCap: FPSCap = .unlimited,
         steamMode: SteamMode = .desktop,
-        metalFX: MetalFXMode = .off
+        metalFX: MetalFXMode = .off,
+        wineEngine: WineEngine = .msync
     ) {
         self.debugMode = debugMode
         self.hudCorner = hudCorner
@@ -125,6 +132,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         self.fpsCap = fpsCap
         self.steamMode = steamMode
         self.metalFX = metalFX
+        self.wineEngine = wineEngine
     }
 
     public var effectiveMetalHUD: Bool {
@@ -132,7 +140,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD, appearance, language, fpsCap, steamMode, metalFX
+        case debugMode, hudCorner, defaultBackend, autoSyncSteamLaunchOptions, enableMetalHUD, appearance, language, fpsCap, steamMode, metalFX, wineEngine
     }
 
     public init(from decoder: Decoder) throws {
@@ -147,6 +155,7 @@ public struct AlloyPlaySettings: Codable, Sendable, Equatable {
         self.fpsCap = try c.decodeIfPresent(FPSCap.self, forKey: .fpsCap) ?? .unlimited
         self.steamMode = try c.decodeIfPresent(SteamMode.self, forKey: .steamMode) ?? .desktop
         self.metalFX = try c.decodeIfPresent(MetalFXMode.self, forKey: .metalFX) ?? .off
+        self.wineEngine = try c.decodeIfPresent(WineEngine.self, forKey: .wineEngine) ?? .msync
     }
 
     public static func environmentRequestsDebugMode(

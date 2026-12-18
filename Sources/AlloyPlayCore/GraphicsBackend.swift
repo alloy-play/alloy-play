@@ -18,6 +18,7 @@ public enum GraphicsBackend: String, Codable, CaseIterable, Sendable {
 
 public struct LaunchOptions: Sendable, Equatable {
     public var backend: GraphicsBackend
+    public var wineEngine: WineEngine
     public var enableMetalHUD: Bool
     public var enableEsync: Bool
     public var enableMsync: Bool
@@ -28,6 +29,7 @@ public struct LaunchOptions: Sendable, Equatable {
 
     public init(
         backend: GraphicsBackend = .dxmt,
+        wineEngine: WineEngine = .msync,
         enableMetalHUD: Bool = false,
         enableEsync: Bool = false,
         enableMsync: Bool = true,
@@ -37,6 +39,7 @@ public struct LaunchOptions: Sendable, Equatable {
         extraEnvironment: [String: String] = [:]
     ) {
         self.backend = backend
+        self.wineEngine = wineEngine
         self.enableMetalHUD = enableMetalHUD
         self.enableEsync = enableEsync
         self.enableMsync = enableMsync
@@ -171,6 +174,7 @@ public struct RuntimeEnvironmentBuilder: Sendable {
                 }
             }
             env["DXMT_ALLOW_CROSS_PROCESS_SWAPCHAIN"] = "1"
+            env["MVK_CONFIG_LOG_LEVEL"] = "0"
             env["MVK_CONFIG_RESUME_LOST_DEVICE"] = "1"
             env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"] = "0"
             env["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"] = "1"
@@ -185,6 +189,7 @@ public struct RuntimeEnvironmentBuilder: Sendable {
                 "dxgi=n"
             ])
             env["DXVK_ASYNC"] = "1"
+            env["MVK_CONFIG_LOG_LEVEL"] = "0"
             env["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"] = "0"
             env["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"] = "1"
             if let moltenVKICDPath {

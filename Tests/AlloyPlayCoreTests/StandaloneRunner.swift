@@ -246,15 +246,16 @@ struct StandaloneTestRunner {
 
         let defaultSettings = AlloyPlaySettings()
         expect(
-            defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .unlimited && defaultSettings.steamMode == .desktop && defaultSettings.metalFX == .off,
-            "Default settings use English, Dark mode, uncapped FPS, lightweight Desktop Steam, and MetalFX Off"
+            defaultSettings.language == .en && defaultSettings.appearance == .dark && defaultSettings.fpsCap == .unlimited && defaultSettings.steamMode == .desktop && defaultSettings.metalFX == .off && defaultSettings.wineEngine == .msync,
+            "Default settings use English, Dark mode, uncapped FPS, lightweight Desktop Steam, MetalFX Off, and MSync Wine engine"
         )
         expect(AppLanguage.allCases.map(\.rawValue) == ["en", "zh-Hans", "zh-Hant", "vi", "es"], "Supports EN, 简中, 繁中, VN, ES languages")
         let legacyDecoded = try? JSONDecoder().decode(AlloyPlaySettings.self, from: Data("{}".utf8))
         expect(
-            legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .unlimited && legacyDecoded?.steamMode == .desktop && legacyDecoded?.metalFX == .off,
-            "Legacy settings JSON falls back to EN, Dark, uncapped FPS, Desktop Steam, and MetalFX Off"
+            legacyDecoded?.language == .en && legacyDecoded?.appearance == .dark && legacyDecoded?.fpsCap == .unlimited && legacyDecoded?.steamMode == .desktop && legacyDecoded?.metalFX == .off && legacyDecoded?.wineEngine == .msync,
+            "Legacy settings JSON falls back to EN, Dark, uncapped FPS, Desktop Steam, MetalFX Off, and MSync engine"
         )
+        expect(RuntimeCatalog.builtInDefault.components.wineMSync?.version == "wiage-11.13-msync", "Built-in catalog includes Wiage 11.13 MSync Wine engine")
 
         // 13. Extended Auto-Compat engine detection (Godot, GameMaker, Source 2, NW.js) & DXMT MoltenVK ICD passthrough
         let dxmtWithMvk = RuntimeEnvironmentBuilder().buildEnvironment(

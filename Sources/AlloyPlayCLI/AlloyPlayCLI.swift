@@ -94,6 +94,9 @@ struct AlloyPlayCLI {
             }
             print("Channel:        \(resolution.catalog.channel)")
             print("Wine:           \(resolution.catalog.components.wine.version) -> \(resolution.catalog.components.wine.url.absoluteString)")
+            if let msync = resolution.catalog.components.wineMSync {
+                print("Wine MSync:     \(msync.version) -> \(msync.url.absoluteString)")
+            }
             print("DXMT:           \(resolution.catalog.components.dxmt.version) -> \(resolution.catalog.components.dxmt.url.absoluteString)")
             if let dxvk = resolution.catalog.components.dxvk {
                 print("DXVK:           \(dxvk.version) -> \(dxvk.url.absoluteString)")
@@ -136,6 +139,9 @@ struct AlloyPlayCLI {
             let manifest = try runner.loadManifest()
             print("Runtime Home: \(paths.baseDirectory.path)")
             print("Wine:         \(manifest.wineVersion) (\(manifest.wineBinaryPath))")
+            if let msyncVer = manifest.wineMSyncVersion, let msyncBin = manifest.wineMSyncBinaryPath {
+                print("Wine MSync:   \(msyncVer) (\(msyncBin))")
+            }
             print("DXMT:         \(manifest.dxmtVersion)")
             print("DXVK:         \(manifest.dxvkVersion ?? "not installed")")
             print("MoltenVK:     \(manifest.moltenVKVersion ?? "not installed")")
@@ -223,11 +229,14 @@ struct AlloyPlayCLI {
             } else {
                 fpsCap = saved.fpsCap.optionalValue
             }
+            let engineRaw = parseOption("--engine", in: rest)?.lowercased() ?? saved.wineEngine.rawValue
+            let wineEngine = WineEngine(rawValue: engineRaw) ?? saved.wineEngine
             let options = SteamLaunchOptions(
                 gamepadUI: useBigPicture,
                 disableCEFSandbox: true,
                 disableCEFGPU: disableCEFGPU,
                 backend: backend,
+                wineEngine: wineEngine,
                 enableMetalHUD: rest.contains("--hud") || saved.effectiveMetalHUD,
                 fpsCap: fpsCap,
                 metalFXScale: metalFXScale
@@ -242,7 +251,7 @@ struct AlloyPlayCLI {
             }
             let process = try steamManager.launchSteam(inPrefix: prefixName, options: options)
             let fxDesc = metalFXScale.map { String(format: "%.1fx", $0) } ?? "off"
-            print("Launched Steam (PID \(process.processIdentifier)) | backend: \(backend.rawValue) | metalFX: \(fxDesc) | args: \(options.buildSteamArguments().joined(separator: " "))")
+            print("Launched Steam (PID \(process.processIdentifier)) | engine: \(wineEngine.rawValue) | backend: \(backend.rawValue) | metalFX: \(fxDesc) | args: \(options.buildSteamArguments().joined(separator: " "))")
             if rest.contains("--wait") {
                 process.waitUntilExit()
             }
@@ -276,6 +285,7 @@ struct AlloyPlayCLI {
                 compat: match?.compat,
                 debugMode: debugMode,
                 steamMode: settings.steamMode,
+                wineEngine: settings.wineEngine,
                 fpsCap: settings.fpsCap.optionalValue,
                 metalFXScale: settings.metalFX.upscaleFactor
             )

@@ -137,9 +137,20 @@ public struct RuntimeBootstrapper: Sendable {
                 artifact: catalog.components.wine,
                 targetDir: paths.runtimeDirectory.appendingPathComponent("wine", isDirectory: true),
                 installedVersion: existingManifest?.wineVersion,
-                weight: 0.45
+                weight: 0.35
             )
         ]
+
+        if let wineMSync = catalog.components.wineMSync {
+            plan.append(PlannedInstall(
+                id: "wine-msync",
+                label: "Wine MSync Engine (\(wineMSync.version))",
+                artifact: wineMSync,
+                targetDir: paths.runtimeDirectory.appendingPathComponent("wine-msync", isDirectory: true),
+                installedVersion: existingManifest?.wineMSyncVersion,
+                weight: 0.25
+            ))
+        }
 
         if let wineSupport = catalog.components.wineSupport {
             plan.append(PlannedInstall(
@@ -263,9 +274,20 @@ public struct RuntimeBootstrapper: Sendable {
 
         // Keep DXMT's winemetal.so/dll synced ONLY if Wine doesn't already bundle its own patched winemetal.
         let wineRoot = wineBinary.deletingLastPathComponent().deletingLastPathComponent()
+        let dxmtDir = paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true)
         let bundledWinemetal = wineRoot.appendingPathComponent("lib/wine/x86_64-unix/winemetal.so")
         if !fm.fileExists(atPath: bundledWinemetal.path) {
-            syncDXMTUnixModule(dxmtRoot: paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true), wineRoot: wineRoot)
+            syncDXMTUnixModule(dxmtRoot: dxmtDir, wineRoot: wineRoot)
+        }
+
+        // Locate optional MSync Wine engine (Wiage 11.13 + CrossOver 26.2 Rosetta + real MSync) and sync DXMT v0.81 winemetal.
+        let wineMSyncDir = paths.runtimeDirectory.appendingPathComponent("wine-msync", isDirectory: true)
+        let wineMSyncBinary = findBinary(named: "wine", under: wineMSyncDir)
+            ?? findBinary(named: "wine64", under: wineMSyncDir)
+        let wineserverMSyncBinary = findBinary(named: "wineserver", under: wineMSyncDir)?.path
+        if let wineMSyncBinary {
+            let msyncRoot = wineMSyncBinary.deletingLastPathComponent().deletingLastPathComponent()
+            syncDXMTUnixModule(dxmtRoot: dxmtDir, wineRoot: msyncRoot)
         }
 
         let supportDir = paths.runtimeDirectory.appendingPathComponent("wine-support", isDirectory: true)
@@ -277,14 +299,17 @@ public struct RuntimeBootstrapper: Sendable {
             schemaVersion: 1,
             installedAt: ISO8601DateFormatter().string(from: Date()),
             wineVersion: catalog.components.wine.version,
+            wineMSyncVersion: wineMSyncBinary != nil ? (catalog.components.wineMSync?.version ?? "wiage-11.13-msync") : nil,
             wineSupportVersion: catalog.components.wineSupport?.version,
             dxmtVersion: catalog.components.dxmt.version,
             dxvkVersion: options.includeDXVK ? catalog.components.dxvk?.version : nil,
             moltenVKVersion: options.includeMoltenVK ? catalog.components.moltenvk?.version : nil,
             wineBinaryPath: wineBinary.path,
             wineserverBinaryPath: wineserverBinary,
+            wineMSyncBinaryPath: wineMSyncBinary?.path,
+            wineserverMSyncBinaryPath: wineserverMSyncBinary,
             wineSupportLibPath: supportLibPath,
-            dxmtRootPath: paths.runtimeDirectory.appendingPathComponent("dxmt", isDirectory: true).path,
+            dxmtRootPath: dxmtDir.path,
             dxvkRootPath: options.includeDXVK ? paths.runtimeDirectory.appendingPathComponent("dxvk", isDirectory: true).path : nil,
             moltenVKRootPath: options.includeMoltenVK ? paths.runtimeDirectory.appendingPathComponent("moltenvk", isDirectory: true).path : nil
         )

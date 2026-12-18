@@ -53,7 +53,7 @@ public struct WineProcessRunner: Sendable {
         workingDirectory: URL? = nil,
         captureOutput: Bool = true
     ) throws -> ProcessResult {
-        let manifest = try loadManifest()
+        let manifest = try loadManifest().resolved(for: options.wineEngine)
         guard FileManager.default.isExecutableFile(atPath: manifest.wineBinaryPath) else {
             throw AlloyPlayError.wineBinaryNotFound(manifest.wineBinaryPath)
         }
@@ -91,7 +91,7 @@ public struct WineProcessRunner: Sendable {
         options: LaunchOptions = LaunchOptions(),
         workingDirectory: URL? = nil
     ) throws -> Process {
-        let manifest = try loadManifest()
+        let manifest = try loadManifest().resolved(for: options.wineEngine)
         guard FileManager.default.isExecutableFile(atPath: manifest.wineBinaryPath) else {
             throw AlloyPlayError.wineBinaryNotFound(manifest.wineBinaryPath)
         }
@@ -124,30 +124,44 @@ public struct WineProcessRunner: Sendable {
     }
 
     public func killPrefix(prefixName: String = "default") throws -> ProcessResult {
-        let manifest = try loadManifest()
-        guard !manifest.wineserverBinaryPath.isEmpty,
-              FileManager.default.isExecutableFile(atPath: manifest.wineserverBinaryPath) else {
-            throw AlloyPlayError.wineBinaryNotFound(manifest.wineserverBinaryPath)
+        let baseManifest = try loadManifest()
+        let prefixURL = paths.prefixDirectory(named: prefixName)
+
+        // Terminate wineserver for both installed engines (MSync & Standard) so switching engines is always clean.
+        var servers: [(RuntimeManifest, String)] = []
+        var seen: Set<String> = []
+        for engine in [WineEngine.msync, WineEngine.standard] {
+            let resolved = baseManifest.resolved(for: engine)
+            let srv = resolved.wineserverBinaryPath
+            if !srv.isEmpty, FileManager.default.isExecutableFile(atPath: srv), !seen.contains(srv) {
+                seen.insert(srv)
+                servers.append((resolved, srv))
+            }
+        }
+        guard !servers.isEmpty else {
+            throw AlloyPlayError.wineBinaryNotFound(baseManifest.wineserverBinaryPath)
         }
 
-        let prefixURL = paths.prefixDirectory(named: prefixName)
-        let environment = envBuilder.buildEnvironment(
-            manifest: manifest,
-            prefixURL: prefixURL,
-            options: LaunchOptions()
-        )
-
-        return try execute(
-            executablePath: manifest.wineserverBinaryPath,
-            arguments: ["-k"],
-            environment: environment,
-            workingDirectory: nil,
-            captureOutput: true
-        )
+        var lastResult = ProcessResult(exitCode: 0, stdout: "", stderr: "")
+        for (manifest, srv) in servers {
+            let environment = envBuilder.buildEnvironment(
+                manifest: manifest,
+                prefixURL: prefixURL,
+                options: LaunchOptions()
+            )
+            lastResult = try execute(
+                executablePath: srv,
+                arguments: ["-k"],
+                environment: environment,
+                workingDirectory: nil,
+                captureOutput: true
+            )
+        }
+        return lastResult
     }
 
-    public func waitPrefix(prefixName: String = "default") throws -> ProcessResult {
-        let manifest = try loadManifest()
+    public func waitPrefix(prefixName: String = "default", engine: WineEngine = .msync) throws -> ProcessResult {
+        let manifest = try loadManifest().resolved(for: engine)
         guard !manifest.wineserverBinaryPath.isEmpty,
               FileManager.default.isExecutableFile(atPath: manifest.wineserverBinaryPath) else {
             throw AlloyPlayError.wineBinaryNotFound(manifest.wineserverBinaryPath)
@@ -157,7 +171,7 @@ public struct WineProcessRunner: Sendable {
         let environment = envBuilder.buildEnvironment(
             manifest: manifest,
             prefixURL: prefixURL,
-            options: LaunchOptions()
+            options: LaunchOptions(wineEngine: engine)
         )
 
         return try execute(

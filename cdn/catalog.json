@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "channel": "staging",
-  "updatedAt": "2026-12-17T00:00:00Z",
+  "updatedAt": "2026-12-18T00:00:00Z",
   "components": {
     "wine": {
       "version": "darwin-patched-11.22",
@@ -10,6 +10,12 @@
         "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz"
       ],
       "archiveFormat": "zip"
+    },
+    "wineMSync": {
+      "version": "wiage-11.13-msync",
+      "url": "https://github.com/dttdrv/mage/releases/download/preview-2026-08-02/wiage-runtime.tar.gz",
+      "mirrors": [],
+      "archiveFormat": "tar.gz"
     },
     "dxmt": {
       "version": "v0.81",

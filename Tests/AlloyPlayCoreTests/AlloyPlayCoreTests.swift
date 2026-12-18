@@ -171,8 +171,10 @@ final class AlloyPlayCoreTests: XCTestCase {
         XCTAssertEqual(fileEnv["DXMT_SHADER_CACHE_PATH"], "/tmp/cache/dxmt-shaders")
         XCTAssertEqual(fileEnv["ROSETTA_ADVERTISE_AVX"], "1")
         XCTAssertEqual(fileEnv["MTL_SHADER_VALIDATION"], "0")
+        XCTAssertEqual(fileEnv["MVK_CONFIG_LOG_LEVEL"], "0")
         XCTAssertEqual(fileEnv["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"], "0")
         XCTAssertEqual(fileEnv["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"], "1")
+        XCTAssertEqual(AlloyPlaySettings().wineEngine, .msync)
 
         let rendered = RuntimeEnvironmentBuilder.renderDXMTConfig(fpsCap: nil, metalFXScale: 1.33)
         XCTAssertTrue(rendered.contains("dxmt.shaderMetalVersion = "))

@@ -117,6 +117,12 @@ public struct AlloyPlayStrings: Sendable {
         case metalFXPerformance
         case metalFXDesc
         case metalFXBadge
+        case wineEngineTitle
+        case wineEngineMSync
+        case wineEngineStandard
+        case wineEngineMSyncDesc
+        case wineEngineStandardDesc
+        case msyncPill
     }
 
     private static let en: [Key: String] = [
@@ -205,7 +211,13 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXQuality: "Quality (1.5×)",
         .metalFXPerformance: "Perf (2.0×)",
         .metalFXDesc: "Lower in-game resolution (1080p→1.33×, 900p→1.5×, 720p→2.0×) to boost FPS. Leaving native 1440p with MetalFX ON supersamples to 4K/5K.",
-        .metalFXBadge: "MetalFX"
+        .metalFXBadge: "MetalFX",
+        .wineEngineTitle: "Wine Engine",
+        .wineEngineMSync: "MSync (Wiage 11.13)",
+        .wineEngineStandard: "Standard (Wine 11.22)",
+        .wineEngineMSyncDesc: "Recommended — real Mach-semaphore MSync + DXMT v0.81 (higher CPU-bound FPS, CrossOver 26.2 Rosetta patches).",
+        .wineEngineStandardDesc: "Fallback — wine-11.22-patched with bundled DXMT v0.80 (no MSync).",
+        .msyncPill: "MSync"
     ]
 
     private static let zhHans: [Key: String] = [
@@ -294,7 +306,13 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXQuality: "画质 (1.5×)",
         .metalFXPerformance: "性能 (2.0×)",
         .metalFXDesc: "需调低游戏内分辨率（1080p配1.33×、900p配1.5×、720p配2.0×）才能提帧；原生 2K 开启会超采样到 4K/5K 反而降帧。",
-        .metalFXBadge: "MetalFX"
+        .metalFXBadge: "MetalFX",
+        .wineEngineTitle: "Wine 引擎",
+        .wineEngineMSync: "MSync (Wiage 11.13)",
+        .wineEngineStandard: "标准版 (Wine 11.22)",
+        .wineEngineMSyncDesc: "推荐 — 启用真正 Mach 信号量 MSync + DXMT v0.81（显著提升多线程游戏帧率）。",
+        .wineEngineStandardDesc: "备用 — wine-11.22-patched 内置 DXMT v0.80（无 MSync）。",
+        .msyncPill: "MSync"
     ]
 
     private static let zhHant: [Key: String] = [
@@ -383,7 +401,13 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXQuality: "畫質 (1.5×)",
         .metalFXPerformance: "效能 (2.0×)",
         .metalFXDesc: "需調低遊戲解析度（1080p配1.33×、900p配1.5×、720p配2.0×）才可提幀；原生 2K 開啟會超採樣至 4K/5K 反而降幀。",
-        .metalFXBadge: "MetalFX"
+        .metalFXBadge: "MetalFX",
+        .wineEngineTitle: "Wine 引擎",
+        .wineEngineMSync: "MSync (Wiage 11.13)",
+        .wineEngineStandard: "標準版 (Wine 11.22)",
+        .wineEngineMSyncDesc: "推薦 — 啟用真正 Mach 訊號量 MSync + DXMT v0.81（提升多執行緒遊戲效能）。",
+        .wineEngineStandardDesc: "備用 — wine-11.22-patched 內建 DXMT v0.80（無 MSync）。",
+        .msyncPill: "MSync"
     ]
 
     private static let vi: [Key: String] = [
@@ -472,7 +496,13 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXQuality: "Chất lượng (1.5×)",
         .metalFXPerformance: "Hiệu năng (2.0×)",
         .metalFXDesc: "Hạ độ phân giải trong game (1080p→1.33×, 900p→1.5×, 720p→2.0×) để tăng FPS. Để nguyên 1440p sẽ bị nâng lên 4K/5K làm giảm FPS.",
-        .metalFXBadge: "MetalFX"
+        .metalFXBadge: "MetalFX",
+        .wineEngineTitle: "Engine Wine",
+        .wineEngineMSync: "MSync (Wiage 11.13)",
+        .wineEngineStandard: "Chuẩn (Wine 11.22)",
+        .wineEngineMSyncDesc: "Khuyên dùng — chạy MSync Mach semaphore thật + DXMT v0.81 (tăng FPS các game 3D đa luồng).",
+        .wineEngineStandardDesc: "Dự phòng — wine-11.22-patched kèm DXMT v0.80 (không có MSync).",
+        .msyncPill: "MSync"
     ]
 
     private static let es: [Key: String] = [
@@ -561,6 +591,12 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXQuality: "Calidad (1.5×)",
         .metalFXPerformance: "Rend. (2.0×)",
         .metalFXDesc: "Baja la resolución del juego (1080p→1.33×, 900p→1.5×, 720p→2.0×) para ganar FPS. Dejar 1440p nativo con MetalFX activo escala a 4K/5K.",
-        .metalFXBadge: "MetalFX"
+        .metalFXBadge: "MetalFX",
+        .wineEngineTitle: "Motor Wine",
+        .wineEngineMSync: "MSync (Wiage 11.13)",
+        .wineEngineStandard: "Estándar (Wine 11.22)",
+        .wineEngineMSyncDesc: "Recomendado — MSync real con semáforos Mach + DXMT v0.81 (más FPS en juegos multihilo).",
+        .wineEngineStandardDesc: "Alternativo — wine-11.22-patched con DXMT v0.80 integrado (sin MSync).",
+        .msyncPill: "MSync"
     ]
 }

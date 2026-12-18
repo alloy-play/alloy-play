@@ -42,6 +42,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
     public var disableCEFSandbox: Bool
     public var disableCEFGPU: Bool
     public var backend: GraphicsBackend
+    public var wineEngine: WineEngine
     public var enableMetalHUD: Bool
     public var fpsCap: Int?
     public var metalFXScale: Double?
@@ -52,6 +53,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
         disableCEFSandbox: Bool = true,
         disableCEFGPU: Bool = false,
         backend: GraphicsBackend = .dxmt,
+        wineEngine: WineEngine = .msync,
         enableMetalHUD: Bool = false,
         fpsCap: Int? = nil,
         metalFXScale: Double? = nil,
@@ -61,6 +63,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
         self.disableCEFSandbox = disableCEFSandbox
         self.disableCEFGPU = disableCEFGPU
         self.backend = backend
+        self.wineEngine = wineEngine
         self.enableMetalHUD = enableMetalHUD
         self.fpsCap = fpsCap
         self.metalFXScale = metalFXScale
@@ -308,9 +311,10 @@ public struct SteamManager: Sendable {
     /// - On unpatched Wine builds, isolates `steamwebhelper.exe` to builtin WineD3D.
     public func configureSteamWebHelperOverrides(
         inPrefix prefixName: String = "default",
-        gameBackend: GraphicsBackend = .dxmt
+        gameBackend: GraphicsBackend = .dxmt,
+        wineEngine: WineEngine = .msync
     ) {
-        let regOptions = LaunchOptions(backend: .wined3d)
+        let regOptions = LaunchOptions(backend: .wined3d, wineEngine: wineEngine)
 
         // Prevent Steam from silently autostarting on background `wineboot -u` calls.
         _ = try? runner.runWine(
@@ -320,23 +324,23 @@ public struct SteamManager: Sendable {
             captureOutput: true
         )
 
-        if let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
+        // Disable Steam's in-game overlay DLLs in all engine configurations:
+        // gameoverlayrenderer calls ID3D11DeviceContext1::SwapDeviceContextState, which stalls/crashes DX11 games under DXMT.
+        for overlayDll in ["gameoverlayrenderer", "gameoverlayrenderer64"] {
+            _ = try? runner.runWine(
+                prefixName: prefixName,
+                arguments: ["reg", "add", #"HKCU\Software\Wine\DllOverrides"#, "/v", overlayDll, "/t", "REG_SZ", "/d", "", "/f"],
+                options: regOptions,
+                captureOutput: true
+            )
+        }
+
+        if let manifest = (try? runner.loadManifest())?.resolved(for: wineEngine), manifest.hasBundledDXMT {
             // Only remove stale graphics-layer overrides; preserve game redist overrides (e.g. d3dcompiler_43).
             for dll in ["d3d10core", "d3d11", "dxgi", "winemetal", "d3d9"] {
                 _ = try? runner.runWine(
                     prefixName: prefixName,
                     arguments: ["reg", "delete", #"HKCU\Software\Wine\DllOverrides"#, "/v", dll, "/f"],
-                    options: regOptions,
-                    captureOutput: true
-                )
-            }
-            // Disable Steam's in-game overlay DLLs: gameoverlayrenderer calls
-            // ID3D11DeviceContext1::SwapDeviceContextState, which stalls/crashes
-            // DX11 games under DXMT on macOS.
-            for overlayDll in ["gameoverlayrenderer", "gameoverlayrenderer64"] {
-                _ = try? runner.runWine(
-                    prefixName: prefixName,
-                    arguments: ["reg", "add", #"HKCU\Software\Wine\DllOverrides"#, "/v", overlayDll, "/t", "REG_SZ", "/d", "", "/f"],
                     options: regOptions,
                     captureOutput: true
                 )
@@ -446,7 +450,20 @@ public struct SteamManager: Sendable {
             throw SteamError.steamNotInstalled(prefixName)
         }
 
-        configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: options.backend)
+        let activeManifest = (try? runner.loadManifest())?.resolved(for: options.wineEngine)
+        if let activeManifest, !isSteamProcessRunning() {
+            try? PrefixManager(paths: paths, runner: runner).installBackend(
+                options.backend,
+                intoPrefix: paths.prefixDirectory(named: prefixName),
+                manifest: activeManifest
+            )
+        }
+
+        configureSteamWebHelperOverrides(
+            inPrefix: prefixName,
+            gameBackend: options.backend,
+            wineEngine: options.wineEngine
+        )
         if !isSteamProcessRunning() {
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }
@@ -456,7 +473,7 @@ public struct SteamManager: Sendable {
             : nil
 
         let wineArgs = [exeURL.path] + options.buildSteamArguments()
-        let hasBundledDXMT = (try? runner.loadManifest().hasBundledDXMT) ?? false
+        let hasBundledDXMT = activeManifest?.hasBundledDXMT ?? false
 
         var extraEnv: [String: String] = [
             "STEAM_DISABLE_BROWSER_SANDBOX": "1",
@@ -468,6 +485,7 @@ public struct SteamManager: Sendable {
 
         let launchOptions = LaunchOptions(
             backend: options.backend,
+            wineEngine: options.wineEngine,
             enableMetalHUD: options.enableMetalHUD,
             enableMsync: true,
             fpsCap: options.fpsCap,
@@ -532,6 +550,7 @@ public struct SteamManager: Sendable {
         compat: GameCompatibilityReport?,
         debugMode: Bool,
         steamMode: SteamMode = .desktop,
+        wineEngine: WineEngine = .msync,
         fpsCap: Int? = nil,
         metalFXScale: Double? = nil
     ) throws -> GameLaunchResult {
@@ -543,9 +562,21 @@ public struct SteamManager: Sendable {
         let resolvedArgs = profile.resolvedLaunchArguments(compat: compat)
         let enableHUD = profile.resolvedMetalHUD(debugMode: debugMode)
         let steamAlreadyRunning = isSteamProcessRunning()
+        let activeManifest = (try? runner.loadManifest())?.resolved(for: wineEngine)
 
         if !steamAlreadyRunning {
-            configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: profile.backend)
+            if let activeManifest {
+                try? PrefixManager(paths: paths, runner: runner).installBackend(
+                    profile.backend,
+                    intoPrefix: paths.prefixDirectory(named: prefixName),
+                    manifest: activeManifest
+                )
+            }
+            configureSteamWebHelperOverrides(
+                inPrefix: prefixName,
+                gameBackend: profile.backend,
+                wineEngine: wineEngine
+            )
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }
 
@@ -565,13 +596,18 @@ public struct SteamManager: Sendable {
             ? writeDXMTConfig(inPrefix: prefixName, fpsCap: fpsCap, metalFXScale: metalFXScale)
             : nil
 
-        let extraEnv: [String: String] = [
+        let hasBundledDXMT = activeManifest?.hasBundledDXMT ?? false
+        var extraEnv: [String: String] = [
             "STEAM_DISABLE_BROWSER_SANDBOX": "1",
             "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
         ]
+        if !hasBundledDXMT {
+            extraEnv["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d;winedbg.exe=d"
+        }
 
         let launchOptions = LaunchOptions(
             backend: profile.backend,
+            wineEngine: wineEngine,
             enableMetalHUD: enableHUD,
             enableMsync: true,
             fpsCap: fpsCap,

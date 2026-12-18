@@ -36,6 +36,7 @@ public struct CatalogArtifact: Codable, Sendable, Equatable {
 
 public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
     public let wine: CatalogArtifact
+    public let wineMSync: CatalogArtifact?
     public let wineSupport: CatalogArtifact?
     public let dxmt: CatalogArtifact
     public let dxvk: CatalogArtifact?
@@ -44,6 +45,7 @@ public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
 
     public init(
         wine: CatalogArtifact,
+        wineMSync: CatalogArtifact? = nil,
         wineSupport: CatalogArtifact? = nil,
         dxmt: CatalogArtifact,
         dxvk: CatalogArtifact? = nil,
@@ -51,6 +53,7 @@ public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
         steamInstaller: CatalogArtifact? = nil
     ) {
         self.wine = wine
+        self.wineMSync = wineMSync
         self.wineSupport = wineSupport
         self.dxmt = dxmt
         self.dxvk = dxvk
@@ -91,6 +94,12 @@ public struct RuntimeCatalog: Codable, Sendable, Equatable {
                     URL(string: "https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz")!
                 ],
                 archiveFormat: .zip
+            ),
+            wineMSync: CatalogArtifact(
+                version: "wiage-11.13-msync",
+                url: URL(string: "https://github.com/dttdrv/mage/releases/download/preview-2026-08-02/wiage-runtime.tar.gz")!,
+                mirrors: [],
+                archiveFormat: .tarGZ
             ),
             dxmt: CatalogArtifact(
                 version: "v0.81",

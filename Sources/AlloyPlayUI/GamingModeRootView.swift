@@ -183,6 +183,7 @@ public final class AlloyPlayAppModel: ObservableObject {
                 disableCEFSandbox: true,
                 disableCEFGPU: false,
                 backend: settings.defaultBackend,
+                wineEngine: settings.wineEngine,
                 enableMetalHUD: settings.effectiveMetalHUD,
                 fpsCap: settings.fpsCap.optionalValue,
                 metalFXScale: settings.metalFX.upscaleFactor
@@ -193,10 +194,11 @@ public final class AlloyPlayAppModel: ObservableObject {
             syncHUDState()
 
             let modeLabel = useBigPicture ? "Steam Big Picture (-gamepadui)" : "Steam Desktop (Lightweight)"
+            let engineLabel = settings.wineEngine == .msync ? " · MSync" : ""
             let fxText = settings.metalFX == .off ? "" : " · MetalFX \(settings.metalFX.shortLabel)"
             let capText = settings.fpsCap == .unlimited ? "" : " · \(settings.fpsCap.rawValue) FPS"
             let hudText = settings.effectiveMetalHUD ? " · Metal HUD" : ""
-            statusBanner = "\(modeLabel) · \(settings.defaultBackend.rawValue.uppercased())\(fxText)\(capText)\(hudText)"
+            statusBanner = "\(modeLabel) · \(settings.defaultBackend.rawValue.uppercased())\(engineLabel)\(fxText)\(capText)\(hudText)"
 
             Task.detached { [weak self] in
                 for _ in 0..<15 {
@@ -312,6 +314,7 @@ public final class AlloyPlayAppModel: ObservableObject {
     private func syncHUDState() {
         debugHUDState.activeBackendLabel = settings.defaultBackend.rawValue.uppercased()
         var flagParts: [String] = []
+        if settings.wineEngine == .msync { flagParts.append("MSync") }
         if settings.defaultBackend == .dxmt, settings.metalFX != .off {
             flagParts.append("MetalFX \(settings.metalFX.shortLabel)")
         }
@@ -529,6 +532,9 @@ public struct GamingModeRootView: View {
                 // Active global configuration summary pills
                 HStack(spacing: 8) {
                     statusPill(model.settings.defaultBackend.rawValue.uppercased(), color: p.accent)
+                    if model.settings.wineEngine == .msync {
+                        statusPill(s.t(.msyncPill), color: p.positive)
+                    }
                     statusPill(
                         model.settings.steamMode == .bigPicture ? s.t(.steamBigPicturePill) : s.t(.steamDesktopPill),
                         color: p.info
@@ -642,7 +648,7 @@ public struct GamingModeRootView: View {
             .fixedSize()
 
             LiquidGlassGroup(spacing: 8) {
-                Text("Wine \(result.manifest.wineVersion)")
+                Text("Wine \(result.manifest.resolved(for: model.settings.wineEngine).wineVersion)")
                     .font(.caption.monospaced().weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -828,6 +834,7 @@ private final class GlobalSettingsDraft: ObservableObject {
     @Published var fpsCap: FPSCap
     @Published var steamMode: SteamMode
     @Published var metalFX: MetalFXMode
+    @Published var wineEngine: WineEngine
 
     init(settings: AlloyPlaySettings) {
         self.defaultBackend = settings.defaultBackend
@@ -840,6 +847,7 @@ private final class GlobalSettingsDraft: ObservableObject {
         self.fpsCap = settings.fpsCap
         self.steamMode = settings.steamMode
         self.metalFX = settings.metalFX
+        self.wineEngine = settings.wineEngine
     }
 
     func toSettings() -> AlloyPlaySettings {
@@ -853,7 +861,8 @@ private final class GlobalSettingsDraft: ObservableObject {
             language: language,
             fpsCap: fpsCap,
             steamMode: steamMode,
-            metalFX: metalFX
+            metalFX: metalFX,
+            wineEngine: wineEngine
         )
     }
 }
@@ -914,6 +923,26 @@ private struct GlobalGameSettingsSheet: View {
                 }
 
                 Divider().overlay(p.hairlineBorder)
+
+                // Wine Engine (MSync Wiage 11.13 vs Standard Wine 11.22)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(s.t(.wineEngineTitle))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
+
+                    Picker("", selection: $draft.wineEngine) {
+                        Text(s.t(.wineEngineMSync)).tag(WineEngine.msync)
+                        Text(s.t(.wineEngineStandard)).tag(WineEngine.standard)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
+
+                    Text(draft.wineEngine == .msync ? s.t(.wineEngineMSyncDesc) : s.t(.wineEngineStandardDesc))
+                        .font(.caption)
+                        .foregroundStyle(p.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 // Graphics Backend
                 VStack(alignment: .leading, spacing: 8) {
