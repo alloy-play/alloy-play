@@ -345,7 +345,7 @@ public struct SteamManager: Sendable {
                     captureOutput: true
                 )
             }
-            for app in ["steamwebhelper.exe", "steam.exe"] {
+            for app in ["steamwebhelper.exe", "steamwebhelper_real.exe", "steam.exe"] {
                 _ = try? runner.runWine(
                     prefixName: prefixName,
                     arguments: ["reg", "delete", #"HKCU\Software\Wine\AppDefaults\\#(app)"#, "/f"],
@@ -396,7 +396,7 @@ public struct SteamManager: Sendable {
             )
         }
 
-        for app in ["steamwebhelper.exe", "steam.exe"] {
+        for app in ["steamwebhelper.exe", "steamwebhelper_real.exe", "steam.exe"] {
             let key = #"HKCU\Software\Wine\AppDefaults\\#(app)\DllOverrides"#
             for dll in ["d3d11", "dxgi", "d3d10core"] {
                 _ = try? runner.runWine(
@@ -405,6 +405,117 @@ public struct SteamManager: Sendable {
                     options: regOptions,
                     captureOutput: true
                 )
+            }
+        }
+    }
+
+    private static let wrapperMarkerBytes = Data("MAGE-STEAMWEBHELPER-WRAPPER".utf8)
+
+    public static func fileContainsWrapperMarker(at url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return false }
+        return data.range(of: wrapperMarkerBytes) != nil
+    }
+
+    private func setImmutableFlag(_ locked: Bool, at url: URL) {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/chflags")
+        proc.arguments = [locked ? "uchg" : "nouchg", url.path]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
+    /// Installs or restores the single-process `steamwebhelper.exe` wrapper inside `Steam/bin/cef/cef.win64`.
+    /// - When `enable == true` (Wiage MSync engine, which lacks DXMT cross-process remote layers),
+    ///   backs up Valve's original `steamwebhelper.exe` once to `steamwebhelper_real.exe` (never backing up
+    ///   a wrapper binary to prevent fork loops), deploys the wrapper, and locks it with `uchg`.
+    /// - When `enable == false` (Standard `wine-patched-11.22` with `WineRemoteMetalLayer`),
+    ///   unlocks and restores Valve's original `steamwebhelper_real.exe`.
+    @discardableResult
+    public func configureSteamWebHelperWrapper(
+        inPrefix prefixName: String = "default",
+        enable: Bool
+    ) -> Bool {
+        let fm = FileManager.default
+        let cefDir = steamDirectoryURL(inPrefix: prefixName)
+            .appendingPathComponent("bin/cef/cef.win64", isDirectory: true)
+        let targetExe = cefDir.appendingPathComponent("steamwebhelper.exe", isDirectory: false)
+        let realBackup = cefDir.appendingPathComponent("steamwebhelper_real.exe", isDirectory: false)
+
+        guard fm.fileExists(atPath: cefDir.path) else { return false }
+
+        if !enable {
+            setImmutableFlag(false, at: targetExe)
+            if fm.fileExists(atPath: realBackup.path), !Self.fileContainsWrapperMarker(at: realBackup) {
+                try? fm.removeItem(at: targetExe)
+                try? fm.copyItem(at: realBackup, to: targetExe)
+            }
+            return true
+        }
+
+        // Ensure cached wrapper binary exists (auto-fetch tiny 91 KB binary if upgrading an existing install).
+        let cachedWrapper = paths.steamWebHelperWrapperURL
+        if !fm.fileExists(atPath: cachedWrapper.path),
+           let artifact = RuntimeCatalog.builtInDefault.components.steamWebHelperWrapper {
+            try? fm.createDirectory(at: cachedWrapper.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let dl = Process()
+            dl.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            dl.arguments = ["-fsSL", "--max-time", "20", artifact.url.absoluteString, "-o", cachedWrapper.path]
+            dl.standardOutput = FileHandle.nullDevice
+            dl.standardError = FileHandle.nullDevice
+            try? dl.run()
+            dl.waitUntilExit()
+        }
+
+        guard fm.fileExists(atPath: cachedWrapper.path),
+              Self.fileContainsWrapperMarker(at: cachedWrapper),
+              fm.fileExists(atPath: targetExe.path) else {
+            return false
+        }
+
+        setImmutableFlag(false, at: targetExe)
+
+        // Back up Valve's real binary exactly once, refusing if target is already a wrapper.
+        if !fm.fileExists(atPath: realBackup.path) {
+            guard !Self.fileContainsWrapperMarker(at: targetExe) else {
+                return false
+            }
+            do {
+                try fm.copyItem(at: targetExe, to: realBackup)
+            } catch {
+                return false
+            }
+        }
+
+        // Extra fork-loop guard: never proceed if backup somehow contains wrapper marker.
+        guard !Self.fileContainsWrapperMarker(at: realBackup) else {
+            return false
+        }
+
+        do {
+            try fm.removeItem(at: targetExe)
+            try fm.copyItem(at: cachedWrapper, to: targetExe)
+            setImmutableFlag(true, at: targetExe)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Removes stale Chromium `Singleton*` / `*.lock` files left by previous Wine sessions so single-process CEF starts cleanly.
+    public func cleanStaleSteamHTMLCacheLocks(inPrefix prefixName: String = "default") {
+        let fm = FileManager.default
+        let usersDir = paths.prefixDirectory(named: prefixName).appendingPathComponent("drive_c/users", isDirectory: true)
+        guard let users = try? fm.contentsOfDirectory(at: usersDir, includingPropertiesForKeys: nil) else { return }
+        for userDir in users {
+            let htmlCache = userDir.appendingPathComponent("AppData/Local/Steam/htmlcache", isDirectory: true)
+            guard let items = try? fm.contentsOfDirectory(at: htmlCache, includingPropertiesForKeys: nil) else { continue }
+            for item in items {
+                let name = item.lastPathComponent
+                if name.hasPrefix("Singleton") || name.hasSuffix(".lock") {
+                    try? fm.removeItem(at: item)
+                }
             }
         }
     }
@@ -451,20 +562,27 @@ public struct SteamManager: Sendable {
         }
 
         let activeManifest = (try? runner.loadManifest())?.resolved(for: options.wineEngine)
-        if let activeManifest, !isSteamProcessRunning() {
-            try? PrefixManager(paths: paths, runner: runner).installBackend(
-                options.backend,
-                intoPrefix: paths.prefixDirectory(named: prefixName),
-                manifest: activeManifest
-            )
-        }
+        let hasBundledDXMT = activeManifest?.hasBundledDXMT ?? false
+        let steamRunning = isSteamProcessRunning()
 
+        // Run Wine registry updates FIRST so any engine-switch `wineboot --update` finishes
+        // before `installBackend` copies DXMT v0.81 DLLs into system32/syswow64.
         configureSteamWebHelperOverrides(
             inPrefix: prefixName,
             gameBackend: options.backend,
             wineEngine: options.wineEngine
         )
-        if !isSteamProcessRunning() {
+
+        if !steamRunning {
+            if let activeManifest {
+                try? PrefixManager(paths: paths, runner: runner).installBackend(
+                    options.backend,
+                    intoPrefix: paths.prefixDirectory(named: prefixName),
+                    manifest: activeManifest
+                )
+            }
+            configureSteamWebHelperWrapper(inPrefix: prefixName, enable: !hasBundledDXMT)
+            cleanStaleSteamHTMLCacheLocks(inPrefix: prefixName)
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }
 
@@ -472,15 +590,23 @@ public struct SteamManager: Sendable {
             ? writeDXMTConfig(inPrefix: prefixName, fpsCap: options.fpsCap, metalFXScale: options.metalFXScale)
             : nil
 
-        let wineArgs = [exeURL.path] + options.buildSteamArguments()
-        let hasBundledDXMT = activeManifest?.hasBundledDXMT ?? false
+        var steamLaunchArgs = options.buildSteamArguments()
+        if !hasBundledDXMT {
+            if !steamLaunchArgs.contains("-cef-single-process") {
+                steamLaunchArgs.append("-cef-single-process")
+            }
+            if !steamLaunchArgs.contains("-noverifyfiles") {
+                steamLaunchArgs.append("-noverifyfiles")
+            }
+        }
+        let wineArgs = [exeURL.path] + steamLaunchArgs
 
         var extraEnv: [String: String] = [
             "STEAM_DISABLE_BROWSER_SANDBOX": "1",
             "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
         ]
         if !hasBundledDXMT {
-            extraEnv["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d;winedbg.exe=d"
+            extraEnv["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d;winedbg.exe=d;gameoverlayrenderer,gameoverlayrenderer64=d"
         }
 
         let launchOptions = LaunchOptions(
@@ -563,8 +689,14 @@ public struct SteamManager: Sendable {
         let enableHUD = profile.resolvedMetalHUD(debugMode: debugMode)
         let steamAlreadyRunning = isSteamProcessRunning()
         let activeManifest = (try? runner.loadManifest())?.resolved(for: wineEngine)
+        let hasBundledDXMT = activeManifest?.hasBundledDXMT ?? false
 
         if !steamAlreadyRunning {
+            configureSteamWebHelperOverrides(
+                inPrefix: prefixName,
+                gameBackend: profile.backend,
+                wineEngine: wineEngine
+            )
             if let activeManifest {
                 try? PrefixManager(paths: paths, runner: runner).installBackend(
                     profile.backend,
@@ -572,11 +704,8 @@ public struct SteamManager: Sendable {
                     manifest: activeManifest
                 )
             }
-            configureSteamWebHelperOverrides(
-                inPrefix: prefixName,
-                gameBackend: profile.backend,
-                wineEngine: wineEngine
-            )
+            configureSteamWebHelperWrapper(inPrefix: prefixName, enable: !hasBundledDXMT)
+            cleanStaleSteamHTMLCacheLocks(inPrefix: prefixName)
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }
 
@@ -587,6 +716,9 @@ public struct SteamManager: Sendable {
             } else {
                 steamArgs.append("-no-cef-sandbox")
             }
+            if !hasBundledDXMT {
+                steamArgs.append(contentsOf: ["-cef-single-process", "-noverifyfiles"])
+            }
         }
         steamArgs.append("-applaunch")
         steamArgs.append(String(appID))
@@ -596,13 +728,12 @@ public struct SteamManager: Sendable {
             ? writeDXMTConfig(inPrefix: prefixName, fpsCap: fpsCap, metalFXScale: metalFXScale)
             : nil
 
-        let hasBundledDXMT = activeManifest?.hasBundledDXMT ?? false
         var extraEnv: [String: String] = [
             "STEAM_DISABLE_BROWSER_SANDBOX": "1",
             "SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD": "1"
         ]
         if !hasBundledDXMT {
-            extraEnv["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d;winedbg.exe=d"
+            extraEnv["WINEDLLOVERRIDES"] = "winemenubuilder.exe=d;winedbg.exe=d;gameoverlayrenderer,gameoverlayrenderer64=d"
         }
 
         let launchOptions = LaunchOptions(

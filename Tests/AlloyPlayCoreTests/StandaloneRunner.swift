@@ -318,6 +318,48 @@ struct StandaloneTestRunner {
             "UpdateChecker extracts DMG asset download URL"
         )
 
+        // 14. Steamwebhelper single-process wrapper safety (install, idempotent re-install, restore) & htmlcache lock cleanup
+        let wrapperTestHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("alloyplay-wrapper-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: wrapperTestHome) }
+        let testPaths = AlloyPlayPaths(baseDirectory: wrapperTestHome)
+        let testSteamMgr = SteamManager(paths: testPaths)
+        let testCefDir = testSteamMgr.steamDirectoryURL(inPrefix: "default")
+            .appendingPathComponent("bin/cef/cef.win64", isDirectory: true)
+        try? FileManager.default.createDirectory(at: testCefDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: testPaths.steamWebHelperWrapperURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let fakeValveBytes = Data("VALVE-ORIGINAL-STEAMWEBHELPER".utf8)
+        let fakeWrapperBytes = Data("BIN-MAGE-STEAMWEBHELPER-WRAPPER-v1-END".utf8)
+        let targetWebHelper = testCefDir.appendingPathComponent("steamwebhelper.exe")
+        let backupWebHelper = testCefDir.appendingPathComponent("steamwebhelper_real.exe")
+        try? fakeValveBytes.write(to: targetWebHelper)
+        try? fakeWrapperBytes.write(to: testPaths.steamWebHelperWrapperURL)
+
+        let enabledOnce = testSteamMgr.configureSteamWebHelperWrapper(inPrefix: "default", enable: true)
+        expect(enabledOnce, "Wrapper installs cleanly when Valve binary is present")
+        expect(SteamManager.fileContainsWrapperMarker(at: targetWebHelper), "Deployed steamwebhelper.exe contains wrapper marker")
+        expect(!SteamManager.fileContainsWrapperMarker(at: backupWebHelper), "Backup steamwebhelper_real.exe preserves Valve binary (no fork loop)")
+
+        let enabledTwice = testSteamMgr.configureSteamWebHelperWrapper(inPrefix: "default", enable: true)
+        expect(enabledTwice && !SteamManager.fileContainsWrapperMarker(at: backupWebHelper), "Re-enabling wrapper keeps Valve backup untouched")
+
+        let restored = testSteamMgr.configureSteamWebHelperWrapper(inPrefix: "default", enable: false)
+        expect(restored && !SteamManager.fileContainsWrapperMarker(at: targetWebHelper), "Disabling wrapper unlocks uchg and restores original Valve binary")
+
+        let fakeCacheDir = testPaths.prefixDirectory(named: "default")
+            .appendingPathComponent("drive_c/users/tester/AppData/Local/Steam/htmlcache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: fakeCacheDir, withIntermediateDirectories: true)
+        let staleLock = fakeCacheDir.appendingPathComponent("SingletonLock")
+        let normalFile = fakeCacheDir.appendingPathComponent("Cookies")
+        try? Data("lock".utf8).write(to: staleLock)
+        try? Data("data".utf8).write(to: normalFile)
+        testSteamMgr.cleanStaleSteamHTMLCacheLocks(inPrefix: "default")
+        expect(!FileManager.default.fileExists(atPath: staleLock.path), "Removes stale SingletonLock from htmlcache")
+        expect(FileManager.default.fileExists(atPath: normalFile.path), "Preserves normal files in htmlcache")
+
         if failures > 0 {
             fputs("FAILED: \(failures) assertion(s) failed.\n", stderr)
             exit(1)

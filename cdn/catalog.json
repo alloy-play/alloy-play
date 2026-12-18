@@ -42,6 +42,12 @@
         "https://steamcdn-a.akamaihd.net/client/installer/SteamSetup.exe"
       ],
       "archiveFormat": "exe"
+    },
+    "steamWebHelperWrapper": {
+      "version": "v1",
+      "url": "https://raw.githubusercontent.com/dttdrv/mage/main/tools/steamwebhelper-wrapper/steamwebhelper.exe",
+      "mirrors": [],
+      "archiveFormat": "exe"
     }
   }
 }

@@ -290,6 +290,28 @@ public struct RuntimeBootstrapper: Sendable {
             syncDXMTUnixModule(dxmtRoot: dxmtDir, wineRoot: msyncRoot)
         }
 
+        // Download open-source single-process steamwebhelper wrapper (~91 KB) used by Wiage MSync
+        // so Steam Desktop UI renders crisply without cross-process CEF present errors.
+        if let wrapperArtifact = catalog.components.steamWebHelperWrapper {
+            let wrapperDest = paths.steamWebHelperWrapperURL
+            if options.forceRedownload || !fm.fileExists(atPath: wrapperDest.path) {
+                let wrapperDir = wrapperDest.deletingLastPathComponent()
+                try? fm.createDirectory(at: wrapperDir, withIntermediateDirectories: true)
+                let tmpWrapper = downloadsDir.appendingPathComponent("steamwebhelper-wrapper-\(wrapperArtifact.version).exe")
+                if (try? await downloadWithMirrors(
+                    component: "steamwebhelper-wrapper",
+                    label: "Steam UI Single-Process Wrapper (\(wrapperArtifact.version))",
+                    artifact: wrapperArtifact,
+                    destination: tmpWrapper,
+                    onChunk: { _, _ in }
+                )) != nil {
+                    try? fm.removeItem(at: wrapperDest)
+                    try? fm.moveItem(at: tmpWrapper, to: wrapperDest)
+                    downloadedComponents.append("steamwebhelper-wrapper")
+                }
+            }
+        }
+
         let supportDir = paths.runtimeDirectory.appendingPathComponent("wine-support", isDirectory: true)
         let supportLibPath = catalog.components.wineSupport != nil
             ? findSupportLibDirectory(under: supportDir)?.path

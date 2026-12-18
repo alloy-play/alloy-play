@@ -42,6 +42,7 @@ public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
     public let dxvk: CatalogArtifact?
     public let moltenvk: CatalogArtifact?
     public let steamInstaller: CatalogArtifact?
+    public let steamWebHelperWrapper: CatalogArtifact?
 
     public init(
         wine: CatalogArtifact,
@@ -50,7 +51,8 @@ public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
         dxmt: CatalogArtifact,
         dxvk: CatalogArtifact? = nil,
         moltenvk: CatalogArtifact? = nil,
-        steamInstaller: CatalogArtifact? = nil
+        steamInstaller: CatalogArtifact? = nil,
+        steamWebHelperWrapper: CatalogArtifact? = nil
     ) {
         self.wine = wine
         self.wineMSync = wineMSync
@@ -59,6 +61,7 @@ public struct RuntimeCatalogComponents: Codable, Sendable, Equatable {
         self.dxvk = dxvk
         self.moltenvk = moltenvk
         self.steamInstaller = steamInstaller
+        self.steamWebHelperWrapper = steamWebHelperWrapper
     }
 }
 
@@ -122,6 +125,12 @@ public struct RuntimeCatalog: Codable, Sendable, Equatable {
                 mirrors: [
                     URL(string: "https://steamcdn-a.akamaihd.net/client/installer/SteamSetup.exe")!
                 ],
+                archiveFormat: .exe
+            ),
+            steamWebHelperWrapper: CatalogArtifact(
+                version: "v1",
+                url: URL(string: "https://raw.githubusercontent.com/dttdrv/mage/main/tools/steamwebhelper-wrapper/steamwebhelper.exe")!,
+                mirrors: [],
                 archiveFormat: .exe
             )
         )

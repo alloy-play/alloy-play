@@ -30,6 +30,12 @@ public struct AlloyPlayPaths: Sendable {
         baseDirectory.appendingPathComponent("cache/dxmt-shaders", isDirectory: true)
     }
 
+    public var steamWebHelperWrapperURL: URL {
+        runtimeDirectory
+            .appendingPathComponent("steamwebhelper-wrapper", isDirectory: true)
+            .appendingPathComponent("steamwebhelper-wrapper.exe", isDirectory: false)
+    }
+
     public func prefixDirectory(named name: String) -> URL {
         prefixesDirectory.appendingPathComponent(name, isDirectory: true)
     }
