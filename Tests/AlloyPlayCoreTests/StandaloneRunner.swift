@@ -338,10 +338,20 @@ struct StandaloneTestRunner {
         try? fakeValveBytes.write(to: targetWebHelper)
         try? fakeWrapperBytes.write(to: testPaths.steamWebHelperWrapperURL)
 
+        let testPackageDir = testSteamMgr.steamDirectoryURL(inPrefix: "default")
+            .appendingPathComponent("package", isDirectory: true)
+        try? FileManager.default.createDirectory(at: testPackageDir, withIntermediateDirectories: true)
+        let pendingManifest = testPackageDir.appendingPathComponent("steam_client_win64")
+        let installedManifest = testPackageDir.appendingPathComponent("steam_client_win64.installed")
+        try? Data("pending".utf8).write(to: pendingManifest)
+        try? Data("installed".utf8).write(to: installedManifest)
+
         let enabledOnce = testSteamMgr.configureSteamWebHelperWrapper(inPrefix: "default", enable: true)
         expect(enabledOnce, "Wrapper installs cleanly when Valve binary is present")
         expect(SteamManager.fileContainsWrapperMarker(at: targetWebHelper), "Deployed steamwebhelper.exe contains wrapper marker")
         expect(!SteamManager.fileContainsWrapperMarker(at: backupWebHelper), "Backup steamwebhelper_real.exe preserves Valve binary (no fork loop)")
+        expect(!FileManager.default.fileExists(atPath: pendingManifest.path), "Wrapper setup clears stale pending steam_client_win64 manifest")
+        expect(FileManager.default.fileExists(atPath: installedManifest.path), "Wrapper setup preserves steam_client_win64.installed")
 
         let enabledTwice = testSteamMgr.configureSteamWebHelperWrapper(inPrefix: "default", enable: true)
         expect(enabledTwice && !SteamManager.fileContainsWrapperMarker(at: backupWebHelper), "Re-enabling wrapper keeps Valve backup untouched")

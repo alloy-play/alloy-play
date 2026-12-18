@@ -497,6 +497,12 @@ public struct SteamManager: Sendable {
             try fm.removeItem(at: targetExe)
             try fm.copyItem(at: cachedWrapper, to: targetExe)
             setImmutableFlag(true, at: targetExe)
+            // Clear any interrupted pending Steam client update manifests (not .installed/.manifest)
+            // so Steam does not loop trying to extract over the uchg-locked wrapper on startup.
+            let packageDir = steamDirectoryURL(inPrefix: prefixName).appendingPathComponent("package", isDirectory: true)
+            for pending in ["steam_client_win64", "steam_client_win32"] {
+                try? fm.removeItem(at: packageDir.appendingPathComponent(pending))
+            }
             return true
         } catch {
             return false
