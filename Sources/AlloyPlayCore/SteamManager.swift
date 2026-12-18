@@ -446,6 +446,10 @@ public struct SteamManager: Sendable {
             throw SteamError.steamNotInstalled(prefixName)
         }
 
+        if options.backend == .dxmt, let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
+            PrefixManager(paths: paths, runner: runner).syncUpdatedDXMTIntoWine(manifest: manifest)
+        }
+
         configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: options.backend)
         if !isSteamProcessRunning() {
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
@@ -517,9 +521,9 @@ public struct SteamManager: Sendable {
         )
     }
 
-    /// Checks whether a Steam client process (`steam.exe`) is currently active.
+    /// Checks whether a Steam client process (`steam.exe`) is currently active (zero-fork Darwin lookup).
     public func isSteamProcessRunning() -> Bool {
-        SystemTelemetrySampler().sample().isSteamRunning
+        SystemTelemetrySampler().isSteamRunningFast()
     }
 
     /// Launches a specific Steam game through `steam.exe -applaunch <appID>` with auto-detected
@@ -545,6 +549,9 @@ public struct SteamManager: Sendable {
         let steamAlreadyRunning = isSteamProcessRunning()
 
         if !steamAlreadyRunning {
+            if profile.backend == .dxmt, let manifest = try? runner.loadManifest(), manifest.hasBundledDXMT {
+                PrefixManager(paths: paths, runner: runner).syncUpdatedDXMTIntoWine(manifest: manifest)
+            }
             configureSteamWebHelperOverrides(inPrefix: prefixName, gameBackend: profile.backend)
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }

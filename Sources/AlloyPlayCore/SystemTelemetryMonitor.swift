@@ -79,15 +79,54 @@ public final class SystemTelemetrySampler: @unchecked Sendable {
     private var hasPrevCPU = false
 
     private let ioKitHandle: UnsafeMutableRawPointer?
+    private var cachedHIDClient: UnsafeMutableRawPointer?
 
     public init() {
         self.ioKitHandle = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW)
     }
 
     deinit {
+        if let client = cachedHIDClient {
+            Unmanaged<AnyObject>.fromOpaque(client).release()
+            cachedHIDClient = nil
+        }
         if let ioKitHandle {
             dlclose(ioKitHandle)
         }
+    }
+
+    /// Zero-fork native Darwin check for running `steam.exe` under Wine (avoids spawning `/bin/ps`
+    /// while gaming when the Debug Telemetry HUD is off).
+    public func isSteamRunningFast() -> Bool {
+        let initialCount = proc_listallpids(nil, 0)
+        guard initialCount > 0 else { return false }
+        var pids = [pid_t](repeating: 0, count: Int(initialCount) + 64)
+        let byteSize = Int32(pids.count * MemoryLayout<pid_t>.stride)
+        let count = pids.withUnsafeMutableBufferPointer { buf in
+            proc_listallpids(buf.baseAddress, byteSize)
+        }
+        guard count > 0 else { return false }
+
+        var pathBuf = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        for i in 0..<Int(count) {
+            let pid = pids[i]
+            guard pid > 0 else { continue }
+            let pathLen = proc_pidpath(pid, &pathBuf, UInt32(pathBuf.count))
+            guard pathLen > 0 else { continue }
+            let exePath = String(decoding: pathBuf[..<Int(pathLen)], as: UTF8.self).lowercased()
+            guard exePath.contains("wine") else { continue }
+
+            var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+            var argMax: Int = 8192
+            var argsBuf = [UInt8](repeating: 0, count: argMax)
+            if sysctl(&mib, 3, &argsBuf, &argMax, nil, 0) == 0, argMax > 4 {
+                let raw = String(decoding: argsBuf[4..<argMax], as: UTF8.self).lowercased()
+                if raw.contains("steam.exe") {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     public func sample() -> SystemTelemetrySnapshot {
@@ -191,12 +230,12 @@ public final class SystemTelemetrySampler: @unchecked Sendable {
     }
 
     private func sampleAppleSiliconTemperatures() -> (avg: Double?, peak: Double?) {
-        typealias CreateFn = @convention(c) (CFAllocator?) -> CFTypeRef?
-        typealias MatchFn = @convention(c) (CFTypeRef, CFDictionary) -> Void
-        typealias CopyServicesFn = @convention(c) (CFTypeRef) -> CFArray?
-        typealias CopyPropFn = @convention(c) (CFTypeRef, CFString) -> CFTypeRef?
-        typealias CopyEventFn = @convention(c) (CFTypeRef, Int64, Int32, Int32) -> CFTypeRef?
-        typealias GetFloatFn = @convention(c) (CFTypeRef, Int32) -> Double
+        typealias CreateFn = @convention(c) (CFAllocator?) -> UnsafeMutableRawPointer?
+        typealias MatchFn = @convention(c) (UnsafeMutableRawPointer, CFDictionary) -> Void
+        typealias CopyServicesFn = @convention(c) (UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?
+        typealias CopyPropFn = @convention(c) (UnsafeMutableRawPointer, CFString) -> UnsafeMutableRawPointer?
+        typealias CopyEventFn = @convention(c) (UnsafeMutableRawPointer, Int64, Int32, Int32) -> UnsafeMutableRawPointer?
+        typealias GetFloatFn = @convention(c) (UnsafeMutableRawPointer, Int32) -> Double
 
         guard let handle = ioKitHandle,
               let sCreate = dlsym(handle, "IOHIDEventSystemClientCreate"),
@@ -215,20 +254,36 @@ public final class SystemTelemetrySampler: @unchecked Sendable {
         let copyEvt = unsafeBitCast(sEvt, to: CopyEventFn.self)
         let getFloat = unsafeBitCast(sVal, to: GetFloatFn.self)
 
-        guard let client = create(kCFAllocatorDefault) else { return (nil, nil) }
-        setMatch(client, ["PrimaryUsagePage": 0xff00, "PrimaryUsage": 5] as CFDictionary)
+        lock.lock()
+        if cachedHIDClient == nil {
+            if let client = create(kCFAllocatorDefault) {
+                setMatch(client, ["PrimaryUsagePage": 0xff00, "PrimaryUsage": 5] as CFDictionary)
+                cachedHIDClient = client
+            }
+        }
+        let clientPtr = cachedHIDClient
+        lock.unlock()
 
-        guard let services = copyServices(client) as? [AnyObject] else {
+        guard let client = clientPtr,
+              let servicesPtr = copyServices(client) else {
             return (nil, nil)
         }
+        let services = Unmanaged<CFArray>.fromOpaque(servicesPtr).takeRetainedValue() as [AnyObject]
 
         var dieTemps: [Double] = []
         var allTemps: [Double] = []
 
         for service in services {
-            let name = (copyProp(service, "Product" as CFString) as? String) ?? ""
-            guard let event = copyEvt(service, 15, 0, 0) else { continue }
-            let celsius = getFloat(event, 15 << 16)
+            let servicePtr = Unmanaged.passUnretained(service).toOpaque()
+            let name: String
+            if let propPtr = copyProp(servicePtr, "Product" as CFString) {
+                name = (Unmanaged<AnyObject>.fromOpaque(propPtr).takeRetainedValue() as? String) ?? ""
+            } else {
+                name = ""
+            }
+            guard let evtPtr = copyEvt(servicePtr, 15, 0, 0) else { continue }
+            defer { Unmanaged<AnyObject>.fromOpaque(evtPtr).release() }
+            let celsius = getFloat(evtPtr, 15 << 16)
             guard celsius > 10.0, celsius < 130.0 else { continue }
             allTemps.append(celsius)
             let lower = name.lowercased()

@@ -160,13 +160,23 @@ final class AlloyPlayCoreTests: XCTestCase {
             manifest: manifest,
             prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
             options: LaunchOptions(backend: .dxmt, fpsCap: nil, metalFXScale: 1.33, dxmtConfigFilePath: #"C:\dxmt.conf"#),
-            baseEnvironment: [:]
+            baseEnvironment: [:],
+            shaderCachePath: "/tmp/cache/dxmt-shaders"
         )
         XCTAssertEqual(fileEnv["DXMT_CONFIG_FILE"], #"C:\dxmt.conf"#)
         XCTAssertNil(fileEnv["DXMT_CONFIG"])
         XCTAssertEqual(fileEnv["DXMT_METALFX_SPATIAL_SWAPCHAIN"], "1")
+        XCTAssertEqual(fileEnv["DXMT_ENABLE_NVEXT"], "1")
+        XCTAssertEqual(fileEnv["DXMT_SHADER_CACHE"], "1")
+        XCTAssertEqual(fileEnv["DXMT_SHADER_CACHE_PATH"], "/tmp/cache/dxmt-shaders")
+        XCTAssertEqual(fileEnv["ROSETTA_ADVERTISE_AVX"], "1")
+        XCTAssertEqual(fileEnv["MTL_SHADER_VALIDATION"], "0")
+        XCTAssertEqual(fileEnv["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"], "0")
+        XCTAssertEqual(fileEnv["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"], "1")
 
         let rendered = RuntimeEnvironmentBuilder.renderDXMTConfig(fpsCap: nil, metalFXScale: 1.33)
+        XCTAssertTrue(rendered.contains("dxmt.shaderMetalVersion = "))
+        XCTAssertTrue(rendered.contains("d3d11.maxTessFactor = 16"))
         XCTAssertTrue(rendered.contains("d3d11.metalSpatialUpscaleFactor = 1.33"))
         XCTAssertTrue(rendered.contains("[steamwebhelper.exe]"))
     }

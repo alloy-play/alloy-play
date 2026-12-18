@@ -39,6 +39,7 @@ TARGET_TRIPLE="arm64-apple-macosx14.0"
 # 1. Compile AlloyPlayCore module + object files
 CORE_SOURCES=("$ROOT_DIR"/Sources/AlloyPlayCore/*.swift)
 swiftc \
+  -O \
   -swift-version 6 \
   -target "$TARGET_TRIPLE" \
   -sdk "$SDK_PATH" \
@@ -53,6 +54,7 @@ swiftc \
 # 2. Type-check & compile AlloyPlayUI library
 UI_SOURCES=("$ROOT_DIR"/Sources/AlloyPlayUI/*.swift)
 swiftc \
+  -O \
   -swift-version 6 \
   -target "$TARGET_TRIPLE" \
   -sdk "$SDK_PATH" \
@@ -70,6 +72,7 @@ swiftc \
 # 3. Compile alloyplay CLI executable
 CLI_SOURCES=("$ROOT_DIR"/Sources/AlloyPlayCLI/*.swift)
 swiftc \
+  -O \
   -swift-version 6 \
   -target "$TARGET_TRIPLE" \
   -sdk "$SDK_PATH" \
@@ -84,6 +87,7 @@ swiftc \
 # 4. Compile AlloyPlayApp desktop executable & bundle AlloyPlay.app
 APP_SOURCES=("$ROOT_DIR"/Sources/AlloyPlayApp/*.swift)
 swiftc \
+  -O \
   -swift-version 6 \
   -target "$TARGET_TRIPLE" \
   -sdk "$SDK_PATH" \
@@ -136,6 +140,12 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'PLIST'
   <string>1</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.games</string>
+  <key>LSSupportsGameMode</key>
+  <true/>
+  <key>GCSupportsControllerUserInteraction</key>
+  <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

@@ -35,6 +35,7 @@ public final class AlloyPlayAppModel: ObservableObject {
     private let telemetrySampler: SystemTelemetrySampler
     private let hudController: DebugTelemetryHUDController
     private var telemetryTask: Task<Void, Never>?
+    nonisolated(unsafe) private var gamingActivityToken: NSObjectProtocol?
 
     public init(
         bootstrapper: RuntimeBootstrapper = RuntimeBootstrapper(),
@@ -59,6 +60,23 @@ public final class AlloyPlayAppModel: ObservableObject {
 
     deinit {
         telemetryTask?.cancel()
+        if let token = gamingActivityToken {
+            ProcessInfo.processInfo.endActivity(token)
+        }
+    }
+
+    private func updateGamingActivityAssertion(active: Bool) {
+        if active {
+            if gamingActivityToken == nil {
+                gamingActivityToken = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                    reason: "AlloyPlay Active Gaming Session"
+                )
+            }
+        } else if let token = gamingActivityToken {
+            ProcessInfo.processInfo.endActivity(token)
+            gamingActivityToken = nil
+        }
     }
 
     public func updateSettings(_ mutate: (inout AlloyPlaySettings) -> Void) {
@@ -95,7 +113,8 @@ public final class AlloyPlayAppModel: ObservableObject {
     public func refreshStatus() {
         gamepadNavigator.refreshAndBindControllers()
         steamStatus = steamManager.status(inPrefix: "default")
-        isSteamRunning = steamManager.isSteamProcessRunning()
+        isSteamRunning = telemetrySampler.isSteamRunningFast()
+        updateGamingActivityAssertion(active: isSteamRunning)
         syncHUDState()
     }
 
@@ -170,6 +189,7 @@ public final class AlloyPlayAppModel: ObservableObject {
             )
             let process = try steamManager.launchSteam(inPrefix: "default", options: options)
             isSteamRunning = true
+            updateGamingActivityAssertion(active: true)
             syncHUDState()
 
             let modeLabel = useBigPicture ? "Steam Big Picture (-gamepadui)" : "Steam Desktop (Lightweight)"
@@ -307,16 +327,34 @@ public final class AlloyPlayAppModel: ObservableObject {
 
     private func startTelemetryLoop() {
         telemetryTask?.cancel()
-        telemetryTask = Task.detached { [weak self, telemetrySampler] in
+        telemetryTask = Task.detached(priority: .utility) { [weak self, telemetrySampler] in
             while !Task.isCancelled {
-                let snap = telemetrySampler.sample()
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    self.telemetry = snap
-                    self.isSteamRunning = snap.isSteamRunning
-                    self.debugHUDState.snapshot = snap
+                let hudActive = await MainActor.run { [weak self] in
+                    self?.settings.debugMode ?? false
                 }
-                try? await Task.sleep(for: .milliseconds(1500))
+                if hudActive {
+                    let snap = telemetrySampler.sample()
+                    await MainActor.run { [weak self] in
+                        guard let self else { return }
+                        self.telemetry = snap
+                        if self.isSteamRunning != snap.isSteamRunning {
+                            self.isSteamRunning = snap.isSteamRunning
+                            self.updateGamingActivityAssertion(active: snap.isSteamRunning)
+                        }
+                        self.debugHUDState.snapshot = snap
+                    }
+                    try? await Task.sleep(for: .milliseconds(2000))
+                } else {
+                    let steamActive = telemetrySampler.isSteamRunningFast()
+                    await MainActor.run { [weak self] in
+                        guard let self else { return }
+                        if self.isSteamRunning != steamActive {
+                            self.isSteamRunning = steamActive
+                            self.updateGamingActivityAssertion(active: steamActive)
+                        }
+                    }
+                    try? await Task.sleep(for: .milliseconds(3500))
+                }
             }
         }
     }

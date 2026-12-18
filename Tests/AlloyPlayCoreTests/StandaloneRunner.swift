@@ -222,13 +222,26 @@ struct StandaloneTestRunner {
             manifest: manifest,
             prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
             options: LaunchOptions(backend: .dxmt, fpsCap: nil, metalFXScale: 1.33, dxmtConfigFilePath: #"C:\dxmt.conf"#),
-            baseEnvironment: [:]
+            baseEnvironment: [:],
+            shaderCachePath: "/tmp/cache/dxmt-shaders"
         )
         expect(confFileEnv["DXMT_CONFIG_FILE"] == #"C:\dxmt.conf"# && confFileEnv["DXMT_CONFIG"] == nil, "DXMT_CONFIG_FILE isolates per-app dxmt.conf without global DXMT_CONFIG override")
+        expect(
+            confFileEnv["ROSETTA_ADVERTISE_AVX"] == "1" && confFileEnv["MTL_SHADER_VALIDATION"] == "0" && confFileEnv["MTL_DEBUG_LAYER"] == "0",
+            "Enables Rosetta AVX2/FMA and disables Metal debug/validation overhead"
+        )
+        expect(
+            confFileEnv["DXMT_ENABLE_NVEXT"] == "1" && confFileEnv["DXMT_SHADER_CACHE"] == "1" && confFileEnv["DXMT_SHADER_CACHE_PATH"] == "/tmp/cache/dxmt-shaders",
+            "Enables DXMT NVEXT (DLSS->MetalFX Temporal) and persistent DXMT shader cache"
+        )
+        expect(
+            confFileEnv["MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS"] == "0" && confFileEnv["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"] == "1",
+            "Enables MoltenVK async queue submits and Metal argument buffers"
+        )
         let renderedConf = RuntimeEnvironmentBuilder.renderDXMTConfig(fpsCap: nil, metalFXScale: 1.33)
         expect(
-            renderedConf.contains("d3d11.metalSpatialUpscaleFactor = 1.33") && renderedConf.contains("[steamwebhelper.exe]") && renderedConf.contains("d3d11.preferredMaxFrameRate = 30"),
-            "dxmt.conf applies MetalFX 1.33x to games while isolating steamwebhelper.exe to 1.0x and 30 FPS"
+            renderedConf.contains("dxmt.shaderMetalVersion = ") && renderedConf.contains("d3d11.maxTessFactor = 16") && renderedConf.contains("d3d11.metalSpatialUpscaleFactor = 1.33") && renderedConf.contains("[steamwebhelper.exe]") && renderedConf.contains("d3d11.preferredMaxFrameRate = 30"),
+            "dxmt.conf configures Metal 3.2, maxTessFactor=16, MetalFX 1.33x, and isolates steamwebhelper.exe to 1.0x and 30 FPS"
         )
 
         let defaultSettings = AlloyPlaySettings()

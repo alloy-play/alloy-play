@@ -61,13 +61,16 @@ public struct WineProcessRunner: Sendable {
         let prefixURL = paths.prefixDirectory(named: prefixName)
         let moltenVKICD = findMoltenVKICD(manifest: manifest)
         let d3dMetalDir = AlloyPlayPaths.detectLocalD3DMetalLibrary()?.deletingLastPathComponent().path
+        let shaderCacheURL = paths.shaderCacheDirectory
+        try? FileManager.default.createDirectory(at: shaderCacheURL, withIntermediateDirectories: true)
 
         let environment = envBuilder.buildEnvironment(
             manifest: manifest,
             prefixURL: prefixURL,
             options: options,
             moltenVKICDPath: moltenVKICD,
-            d3dMetalLibraryPath: d3dMetalDir
+            d3dMetalLibraryPath: d3dMetalDir,
+            shaderCachePath: shaderCacheURL.path
         )
 
         return try execute(
@@ -96,19 +99,23 @@ public struct WineProcessRunner: Sendable {
         let prefixURL = paths.prefixDirectory(named: prefixName)
         let moltenVKICD = findMoltenVKICD(manifest: manifest)
         let d3dMetalDir = AlloyPlayPaths.detectLocalD3DMetalLibrary()?.deletingLastPathComponent().path
+        let shaderCacheURL = paths.shaderCacheDirectory
+        try? FileManager.default.createDirectory(at: shaderCacheURL, withIntermediateDirectories: true)
 
         let environment = envBuilder.buildEnvironment(
             manifest: manifest,
             prefixURL: prefixURL,
             options: options,
             moltenVKICDPath: moltenVKICD,
-            d3dMetalLibraryPath: d3dMetalDir
+            d3dMetalLibraryPath: d3dMetalDir,
+            shaderCachePath: shaderCacheURL.path
         )
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: manifest.wineBinaryPath)
         process.arguments = arguments
         process.environment = environment
+        process.qualityOfService = .userInteractive
         if let workingDirectory {
             process.currentDirectoryURL = workingDirectory
         }

@@ -26,6 +26,10 @@ public struct AlloyPlayPaths: Sendable {
         baseDirectory.appendingPathComponent("prefixes", isDirectory: true)
     }
 
+    public var shaderCacheDirectory: URL {
+        baseDirectory.appendingPathComponent("cache/dxmt-shaders", isDirectory: true)
+    }
+
     public func prefixDirectory(named name: String) -> URL {
         prefixesDirectory.appendingPathComponent(name, isDirectory: true)
     }
