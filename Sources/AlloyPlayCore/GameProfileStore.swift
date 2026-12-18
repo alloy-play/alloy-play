@@ -59,12 +59,14 @@ public enum SteamMode: String, Codable, CaseIterable, Sendable, Equatable {
 
 public enum MetalFXMode: String, Codable, CaseIterable, Sendable, Equatable {
     case off
+    case ultraQuality
     case quality
     case performance
 
     public var upscaleFactor: Double? {
         switch self {
         case .off: return nil
+        case .ultraQuality: return 1.33
         case .quality: return 1.5
         case .performance: return 2.0
         }
@@ -73,8 +75,18 @@ public enum MetalFXMode: String, Codable, CaseIterable, Sendable, Equatable {
     public var shortLabel: String {
         switch self {
         case .off: return "Off"
+        case .ultraQuality: return "1.33×"
         case .quality: return "1.5×"
         case .performance: return "2.0×"
+        }
+    }
+
+    public var formattedFactor: String? {
+        switch self {
+        case .off: return nil
+        case .ultraQuality: return "1.33"
+        case .quality: return "1.5"
+        case .performance: return "2.0"
         }
     }
 }

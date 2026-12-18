@@ -196,7 +196,7 @@ public struct AlloyPlayStrings: Sendable {
         .steamModeTitle: "Steam Mode",
         .steamModeDesktop: "Desktop (Light)",
         .steamModeBigPicture: "Big Picture",
-        .steamModeDesktopDesc: "Lightweight desktop Steam with minimal background GPU overhead (recommended on Mac).",
+        .steamModeDesktopDesc: "Lightweight desktop Steam (UI capped at 30 FPS via dxmt.conf, no Big Picture overhead).",
         .steamModeBigPictureDesc: "Fullscreen controller UI (-gamepadui). Uses more background GPU while playing.",
         .steamDesktopPill: "Desktop",
         .steamBigPicturePill: "Big Picture",
@@ -204,7 +204,7 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXOff: "Off",
         .metalFXQuality: "Quality (1.5×)",
         .metalFXPerformance: "Perf (2.0×)",
-        .metalFXDesc: "Lower in-game resolution (e.g. 900p / 1080p) and let Apple MetalFX sharpen it to your display for higher FPS.",
+        .metalFXDesc: "Lower in-game resolution (1080p→1.33×, 900p→1.5×, 720p→2.0×) to boost FPS. Leaving native 1440p with MetalFX ON supersamples to 4K/5K.",
         .metalFXBadge: "MetalFX"
     ]
 
@@ -285,7 +285,7 @@ public struct AlloyPlayStrings: Sendable {
         .steamModeTitle: "Steam 模式",
         .steamModeDesktop: "桌面模式（轻量）",
         .steamModeBigPicture: "大屏幕模式",
-        .steamModeDesktopDesc: "轻量桌面版 Steam，后台几乎不占 GPU（Mac 推荐）。",
+        .steamModeDesktopDesc: "轻量桌面版 Steam（通过 dxmt.conf 将界面限帧至 30 FPS，无大屏幕模式开销）。",
         .steamModeBigPictureDesc: "全屏手柄界面 (-gamepadui)，游戏时后台 GPU 占用更高。",
         .steamDesktopPill: "桌面轻量",
         .steamBigPicturePill: "大屏幕",
@@ -293,7 +293,7 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXOff: "关闭",
         .metalFXQuality: "画质 (1.5×)",
         .metalFXPerformance: "性能 (2.0×)",
-        .metalFXDesc: "在游戏内适当降低分辨率（如 900p / 1080p），由 Apple MetalFX 锐化放大以大幅提升 FPS。",
+        .metalFXDesc: "需调低游戏内分辨率（1080p配1.33×、900p配1.5×、720p配2.0×）才能提帧；原生 2K 开启会超采样到 4K/5K 反而降帧。",
         .metalFXBadge: "MetalFX"
     ]
 
@@ -374,7 +374,7 @@ public struct AlloyPlayStrings: Sendable {
         .steamModeTitle: "Steam 模式",
         .steamModeDesktop: "桌面模式（輕量）",
         .steamModeBigPicture: "Big Picture",
-        .steamModeDesktopDesc: "輕量桌面版 Steam，背景幾乎不佔 GPU（Mac 推薦）。",
+        .steamModeDesktopDesc: "輕量桌面版 Steam（透過 dxmt.conf 將介面限幀至 30 FPS，無大螢幕額外負載）。",
         .steamModeBigPictureDesc: "全螢幕手把介面 (-gamepadui)，遊玩時背景 GPU 負載較高。",
         .steamDesktopPill: "桌面輕量",
         .steamBigPicturePill: "Big Picture",
@@ -382,7 +382,7 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXOff: "關閉",
         .metalFXQuality: "畫質 (1.5×)",
         .metalFXPerformance: "效能 (2.0×)",
-        .metalFXDesc: "在遊戲內調低解析度（如 900p / 1080p），交由 Apple MetalFX 銳化放大以提升 FPS。",
+        .metalFXDesc: "需調低遊戲解析度（1080p配1.33×、900p配1.5×、720p配2.0×）才可提幀；原生 2K 開啟會超採樣至 4K/5K 反而降幀。",
         .metalFXBadge: "MetalFX"
     ]
 
@@ -463,7 +463,7 @@ public struct AlloyPlayStrings: Sendable {
         .steamModeTitle: "Chế độ Steam",
         .steamModeDesktop: "Desktop (Nhẹ)",
         .steamModeBigPicture: "Big Picture",
-        .steamModeDesktopDesc: "Steam Desktop gọn nhẹ, tắt GPU nền của giao diện Steam để nhường tối đa GPU cho game.",
+        .steamModeDesktopDesc: "Steam Desktop gọn nhẹ (tự giới hạn UI Steam ở 30 FPS qua dxmt.conf, không chạy Big Picture nặng nền).",
         .steamModeBigPictureDesc: "Giao diện tay cầm toàn màn hình (-gamepadui), tốn thêm GPU nền khi chơi.",
         .steamDesktopPill: "Desktop nhẹ",
         .steamBigPicturePill: "Big Picture",
@@ -471,7 +471,7 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXOff: "Tắt",
         .metalFXQuality: "Chất lượng (1.5×)",
         .metalFXPerformance: "Hiệu năng (2.0×)",
-        .metalFXDesc: "Hạ độ phân giải trong game (vd 900p / 1080p) để Apple MetalFX kéo nét lên màn hình và tăng FPS.",
+        .metalFXDesc: "Hạ độ phân giải trong game (1080p→1.33×, 900p→1.5×, 720p→2.0×) để tăng FPS. Để nguyên 1440p sẽ bị nâng lên 4K/5K làm giảm FPS.",
         .metalFXBadge: "MetalFX"
     ]
 
@@ -552,7 +552,7 @@ public struct AlloyPlayStrings: Sendable {
         .steamModeTitle: "Modo de Steam",
         .steamModeDesktop: "Escritorio (Ligero)",
         .steamModeBigPicture: "Big Picture",
-        .steamModeDesktopDesc: "Steam de escritorio ligero con mínimo uso de GPU en segundo plano (recomendado en Mac).",
+        .steamModeDesktopDesc: "Steam de escritorio ligero (UI limitada a 30 FPS con dxmt.conf, sin sobrecarga de Big Picture).",
         .steamModeBigPictureDesc: "Interfaz de mando a pantalla completa (-gamepadui). Usa más GPU en segundo plano.",
         .steamDesktopPill: "Escritorio",
         .steamBigPicturePill: "Big Picture",
@@ -560,7 +560,7 @@ public struct AlloyPlayStrings: Sendable {
         .metalFXOff: "Desactivado",
         .metalFXQuality: "Calidad (1.5×)",
         .metalFXPerformance: "Rend. (2.0×)",
-        .metalFXDesc: "Reduce la resolución del juego (p. ej. 900p / 1080p) y deja que Apple MetalFX la escale con más FPS.",
+        .metalFXDesc: "Baja la resolución del juego (1080p→1.33×, 900p→1.5×, 720p→2.0×) para ganar FPS. Dejar 1440p nativo con MetalFX activo escala a 4K/5K.",
         .metalFXBadge: "MetalFX"
     ]
 }

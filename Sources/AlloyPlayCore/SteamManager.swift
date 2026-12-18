@@ -50,7 +50,7 @@ public struct SteamLaunchOptions: Sendable, Equatable {
     public init(
         gamepadUI: Bool = false,
         disableCEFSandbox: Bool = true,
-        disableCEFGPU: Bool = true,
+        disableCEFGPU: Bool = false,
         backend: GraphicsBackend = .dxmt,
         enableMetalHUD: Bool = false,
         fpsCap: Int? = nil,
@@ -415,7 +415,27 @@ public struct SteamManager: Sendable {
             .last { !$0.isEmpty }
     }
 
-    /// Launches the real Windows Steam Client (`steam.exe -gamepadui`) asynchronously and returns its Process handle.
+    /// Writes `<prefix>/drive_c/dxmt.conf` so games inherit global FPS Cap & MetalFX settings
+    /// while Steam's Chromium UI (`steamwebhelper.exe`) stays sharp at 1.0× and capped at 30 FPS.
+    @discardableResult
+    public func writeDXMTConfig(
+        inPrefix prefixName: String = "default",
+        fpsCap: Int?,
+        metalFXScale: Double?
+    ) -> String? {
+        let driveC = paths.prefixDirectory(named: prefixName).appendingPathComponent("drive_c", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: driveC.path) else { return nil }
+        let confURL = driveC.appendingPathComponent("dxmt.conf", isDirectory: false)
+        let content = RuntimeEnvironmentBuilder.renderDXMTConfig(fpsCap: fpsCap, metalFXScale: metalFXScale) + "\n"
+        do {
+            try content.write(to: confURL, atomically: true, encoding: .utf8)
+            return #"C:\dxmt.conf"#
+        } catch {
+            return nil
+        }
+    }
+
+    /// Launches the real Windows Steam Client asynchronously and returns its Process handle.
     @discardableResult
     public func launchSteam(
         inPrefix prefixName: String = "default",
@@ -430,6 +450,10 @@ public struct SteamManager: Sendable {
         if !isSteamProcessRunning() {
             _ = syncAutoCompatToSteam(inPrefix: prefixName)
         }
+
+        let dxmtConfigPath = (options.backend == .dxmt)
+            ? writeDXMTConfig(inPrefix: prefixName, fpsCap: options.fpsCap, metalFXScale: options.metalFXScale)
+            : nil
 
         let wineArgs = [exeURL.path] + options.buildSteamArguments()
         let hasBundledDXMT = (try? runner.loadManifest().hasBundledDXMT) ?? false
@@ -448,6 +472,7 @@ public struct SteamManager: Sendable {
             enableMsync: true,
             fpsCap: options.fpsCap,
             metalFXScale: options.metalFXScale,
+            dxmtConfigFilePath: dxmtConfigPath,
             extraEnvironment: extraEnv
         )
 
@@ -529,12 +554,16 @@ public struct SteamManager: Sendable {
             if steamMode == .bigPicture {
                 steamArgs.append(contentsOf: ["-gamepadui", "-no-cef-sandbox"])
             } else {
-                steamArgs.append(contentsOf: ["-no-cef-sandbox", "-cef-disable-gpu"])
+                steamArgs.append("-no-cef-sandbox")
             }
         }
         steamArgs.append("-applaunch")
         steamArgs.append(String(appID))
         steamArgs.append(contentsOf: resolvedArgs)
+
+        let dxmtConfigPath = (profile.backend == .dxmt)
+            ? writeDXMTConfig(inPrefix: prefixName, fpsCap: fpsCap, metalFXScale: metalFXScale)
+            : nil
 
         let extraEnv: [String: String] = [
             "STEAM_DISABLE_BROWSER_SANDBOX": "1",
@@ -547,6 +576,7 @@ public struct SteamManager: Sendable {
             enableMsync: true,
             fpsCap: fpsCap,
             metalFXScale: metalFXScale,
+            dxmtConfigFilePath: dxmtConfigPath,
             extraEnvironment: extraEnv
         )
 

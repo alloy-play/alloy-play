@@ -204,14 +204,7 @@ struct AlloyPlayCLI {
             } else {
                 useBigPicture = saved.steamMode == .bigPicture
             }
-            let disableCEFGPU: Bool
-            if rest.contains("--gpu-cef") {
-                disableCEFGPU = false
-            } else if rest.contains("--no-gpu-cef") {
-                disableCEFGPU = true
-            } else {
-                disableCEFGPU = !useBigPicture
-            }
+            let disableCEFGPU = rest.contains("--no-gpu-cef")
             let metalFXScale: Double?
             if let fxRaw = parseOption("--metalfx", in: rest)?.lowercased() {
                 if fxRaw == "off" || fxRaw == "0" {

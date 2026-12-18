@@ -115,8 +115,8 @@ struct StandaloneTestRunner {
         // 7. SteamLaunchOptions & SteamManager path resolution
         let steamDefaults = SteamLaunchOptions()
         expect(
-            steamDefaults.buildSteamArguments() == ["-no-cef-sandbox", "-cef-disable-gpu"],
-            "SteamLaunchOptions defaults to lightweight Desktop mode (-no-cef-sandbox -cef-disable-gpu)"
+            steamDefaults.buildSteamArguments() == ["-no-cef-sandbox"],
+            "SteamLaunchOptions defaults to Desktop mode without -cef-disable-gpu (-no-cef-sandbox)"
         )
         let steamBigPicture = SteamLaunchOptions(gamepadUI: true, disableCEFSandbox: true, disableCEFGPU: false)
         expect(
@@ -216,6 +216,19 @@ struct StandaloneTestRunner {
         expect(
             metalFXEnv["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=0;d3d11.metalSpatialUpscaleFactor=1.5",
             "MetalFX sets uncapped FPS + metalSpatialUpscaleFactor=1.5 in DXMT_CONFIG"
+        )
+
+        let confFileEnv = RuntimeEnvironmentBuilder().buildEnvironment(
+            manifest: manifest,
+            prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
+            options: LaunchOptions(backend: .dxmt, fpsCap: nil, metalFXScale: 1.33, dxmtConfigFilePath: #"C:\dxmt.conf"#),
+            baseEnvironment: [:]
+        )
+        expect(confFileEnv["DXMT_CONFIG_FILE"] == #"C:\dxmt.conf"# && confFileEnv["DXMT_CONFIG"] == nil, "DXMT_CONFIG_FILE isolates per-app dxmt.conf without global DXMT_CONFIG override")
+        let renderedConf = RuntimeEnvironmentBuilder.renderDXMTConfig(fpsCap: nil, metalFXScale: 1.33)
+        expect(
+            renderedConf.contains("d3d11.metalSpatialUpscaleFactor = 1.33") && renderedConf.contains("[steamwebhelper.exe]") && renderedConf.contains("d3d11.preferredMaxFrameRate = 30"),
+            "dxmt.conf applies MetalFX 1.33x to games while isolating steamwebhelper.exe to 1.0x and 30 FPS"
         )
 
         let defaultSettings = AlloyPlaySettings()

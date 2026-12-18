@@ -162,7 +162,7 @@ public final class AlloyPlayAppModel: ObservableObject {
             let options = SteamLaunchOptions(
                 gamepadUI: useBigPicture,
                 disableCEFSandbox: true,
-                disableCEFGPU: !useBigPicture,
+                disableCEFGPU: false,
                 backend: settings.defaultBackend,
                 enableMetalHUD: settings.effectiveMetalHUD,
                 fpsCap: settings.fpsCap.optionalValue,
@@ -928,8 +928,9 @@ private struct GlobalGameSettingsSheet: View {
 
                         Picker("", selection: $draft.metalFX) {
                             Text(s.t(.metalFXOff)).tag(MetalFXMode.off)
-                            Text(s.t(.metalFXQuality)).tag(MetalFXMode.quality)
-                            Text(s.t(.metalFXPerformance)).tag(MetalFXMode.performance)
+                            Text("1.33×").tag(MetalFXMode.ultraQuality)
+                            Text("1.5×").tag(MetalFXMode.quality)
+                            Text("2.0×").tag(MetalFXMode.performance)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)

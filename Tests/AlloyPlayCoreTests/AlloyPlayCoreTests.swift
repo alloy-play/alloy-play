@@ -129,7 +129,7 @@ final class AlloyPlayCoreTests: XCTestCase {
 
     func testSteamLaunchOptionsBuildsLightweightDesktopAndBigPictureFlags() {
         let defaults = SteamLaunchOptions()
-        XCTAssertEqual(defaults.buildSteamArguments(), ["-no-cef-sandbox", "-cef-disable-gpu"])
+        XCTAssertEqual(defaults.buildSteamArguments(), ["-no-cef-sandbox"])
 
         let bigPicture = SteamLaunchOptions(gamepadUI: true, disableCEFSandbox: true, disableCEFGPU: false)
         XCTAssertEqual(bigPicture.buildSteamArguments(), ["-gamepadui", "-no-cef-sandbox"])
@@ -155,6 +155,20 @@ final class AlloyPlayCoreTests: XCTestCase {
         )
         XCTAssertEqual(env["DXMT_METALFX_SPATIAL_SWAPCHAIN"], "1")
         XCTAssertEqual(env["DXMT_CONFIG"], "d3d11.preferredMaxFrameRate=0;d3d11.metalSpatialUpscaleFactor=1.5")
+
+        let fileEnv = RuntimeEnvironmentBuilder().buildEnvironment(
+            manifest: manifest,
+            prefixURL: URL(fileURLWithPath: "/tmp/prefixes/default", isDirectory: true),
+            options: LaunchOptions(backend: .dxmt, fpsCap: nil, metalFXScale: 1.33, dxmtConfigFilePath: #"C:\dxmt.conf"#),
+            baseEnvironment: [:]
+        )
+        XCTAssertEqual(fileEnv["DXMT_CONFIG_FILE"], #"C:\dxmt.conf"#)
+        XCTAssertNil(fileEnv["DXMT_CONFIG"])
+        XCTAssertEqual(fileEnv["DXMT_METALFX_SPATIAL_SWAPCHAIN"], "1")
+
+        let rendered = RuntimeEnvironmentBuilder.renderDXMTConfig(fpsCap: nil, metalFXScale: 1.33)
+        XCTAssertTrue(rendered.contains("d3d11.metalSpatialUpscaleFactor = 1.33"))
+        XCTAssertTrue(rendered.contains("[steamwebhelper.exe]"))
     }
 
     func testSteamManagerResolvesExpectedPrefixPaths() {
